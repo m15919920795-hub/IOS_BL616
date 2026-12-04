@@ -76,6 +76,22 @@ D66554E520D5383394D8830B = {
 "path" = "Core";
 "sourceTree" = "<group>";
 };
+1FD71D0B2C192C90ECEF7954 = {
+"isa" = "PBXFileReference";
+"lastKnownFileType" = "sourcecode.c.h";
+"path" = "GXBoardControlClient.h";
+"sourceTree" = "<group>";
+};
+E8D8F99299BC37DD4D378622 = {
+"isa" = "PBXFileReference";
+"lastKnownFileType" = "sourcecode.c.objc";
+"path" = "GXBoardControlClient.m";
+"sourceTree" = "<group>";
+};
+47086563011B1AF7C56DF86B = {
+"isa" = "PBXBuildFile";
+"fileRef" = E8D8F99299BC37DD4D378622;
+};
 DF525092DB256934DF593110 = {
 "isa" = "PBXFileReference";
 "lastKnownFileType" = "sourcecode.c.h";
@@ -94,7 +110,7 @@ DD0F733C415D20C38A516783 = {
 };
 3FC1D8A996E9A3A6BC0E7662 = {
 "isa" = "PBXGroup";
-"children" = (DF525092DB256934DF593110, A385D44DED23C0AC0C0F2764);
+"children" = (1FD71D0B2C192C90ECEF7954, E8D8F99299BC37DD4D378622, DF525092DB256934DF593110, A385D44DED23C0AC0C0F2764);
 "path" = "Network";
 "sourceTree" = "<group>";
 };
@@ -170,6 +186,16 @@ A04816C16F4036D9FD125BB9 = {
 "path" = "BL616Camera";
 "sourceTree" = "<group>";
 };
+F5B53CB60C85D3A708832158 = {
+"isa" = "PBXFileReference";
+"lastKnownFileType" = "sourcecode.c.objc";
+"path" = "GXBoardControlClientTests.m";
+"sourceTree" = "<group>";
+};
+A11E6F89F39063701CDE543A = {
+"isa" = "PBXBuildFile";
+"fileRef" = F5B53CB60C85D3A708832158;
+};
 070D5A2D2BF97A04E0110AC7 = {
 "isa" = "PBXFileReference";
 "lastKnownFileType" = "sourcecode.c.objc";
@@ -182,7 +208,7 @@ D6CD98819F9EB2F286AA74BF = {
 };
 0FCB19518651E498C441EDF8 = {
 "isa" = "PBXGroup";
-"children" = (070D5A2D2BF97A04E0110AC7);
+"children" = (F5B53CB60C85D3A708832158, 070D5A2D2BF97A04E0110AC7);
 "path" = "BL616CameraTests";
 "sourceTree" = "<group>";
 };
@@ -255,7 +281,7 @@ C5F699B373C5EB12A87BB50E = {
 2D764CD838DB39F040AA7EC4 = {
 "isa" = "PBXSourcesBuildPhase";
 "buildActionMask" = 2147483647;
-"files" = (EBC817544F652A466DB00DE6, 366E75042AE3FE67F958E9F7, D66554E520D5383394D8830B, 49CA1948BFB21B218CD41C4C, DD0F733C415D20C38A516783, 4E4F38A8910124D7A2A056ED, 10B88D15C01B5C841E501C1D);
+"files" = (EBC817544F652A466DB00DE6, 366E75042AE3FE67F958E9F7, D66554E520D5383394D8830B, 49CA1948BFB21B218CD41C4C, 47086563011B1AF7C56DF86B, DD0F733C415D20C38A516783, 4E4F38A8910124D7A2A056ED, 10B88D15C01B5C841E501C1D);
 "runOnlyForDeploymentPostprocessing" = 0;
 };
 12384B5908BE5FE5B3301CEE = {
@@ -273,7 +299,7 @@ C5F699B373C5EB12A87BB50E = {
 9F3002A5D69B22D357A58AA9 = {
 "isa" = "PBXSourcesBuildPhase";
 "buildActionMask" = 2147483647;
-"files" = (D6CD98819F9EB2F286AA74BF);
+"files" = (A11E6F89F39063701CDE543A, D6CD98819F9EB2F286AA74BF);
 "runOnlyForDeploymentPostprocessing" = 0;
 };
 99C7943D90D870A50ADE9160 = {

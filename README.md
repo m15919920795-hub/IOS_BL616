@@ -20,7 +20,7 @@ UDP 本身没有握手。界面“UDP 会话就绪”只说明本地 socket 已�
 收到完整图像才进入图传状态。STOP 没有设备应答，发送成功不能证明设备已经停止。
 
 Wi-Fi 6 由手机、摄像板及无线网络协商，App 的 UDP 接口不能强制启用 802.11ax。
-本阶段只实现 UDP 图传，不包含小汽车控制透传、OTA 或 LCD 功能。
+摄像板控制使用独立的 TCP 连接，播放期间也可操作。
 
 ## 使用方法
 
@@ -37,6 +37,7 @@ Wi-Fi 6 由手机、摄像板及无线网络协商，App 的 UDP 接口不能强
 | 设备 IP | `192.168.169.1` | 仅适用于板端已开启 SDK 默认 AP；STA 模式应填写串口日志中的实际地址 |
 | 设备端口 | `8801` | 当前测试摄像板接收 START、STOP 和 ACK 的端口 |
 | 本地端口 | `1235` | 手机监听图像的端口；START、STOP、ACK 也从此端口发送 |
+| TCP 控制端口 | `7788` | 使用所填设备 IP，对接 GX_W3200 V0.2.0 起的控制服务 |
 
 当前默认值用于改端口摄像板测试，START 仍为四字节十六进制 `EF 00 04 00`。
 更新安装后，已保存的旧设备端口 `8800` 和本地端口 `9000` 会各自迁移一次为 `8801` 和 `1235`；
@@ -48,6 +49,14 @@ START、STOP、ACK 均从同一个手机 socket 发送到所填设备端口（�
 SDK 示例不会自动创建 AP 或连接路由器，须先在板端完成网络配置。
 手机发送 START 的源 IP 和源端口就是摄像板的图像发送目标，不能另开一个接收 socket。
 如果本地网络权限曾被拒绝，请在 iOS 设置中允许后重新连接。
+
+### 摄像板控制
+
+打开控制面板并点「摄像板控制」。每项操作单独使用一次 TCP 连接。
+
+- **修改 Wi-Fi 名称前缀**。输入前缀后点「保存前缀」，收到 `GX_A_Ssid==OK` 后于下次正常启动生效。MAC 后缀由板端保留。
+- **方向 0° / 180°**。在播放时即可切换，收到 `GX_A_Rotate==OK` 表示摄像板已应用并保存方向。
+- **进入串口下载模式**。App 显示指令已发送，摄像板热点随重启断开。用串口烧录工具握手确认下载模式。
 
 ### UDP 助手有数据、App 没有画面时
 
@@ -66,7 +75,8 @@ SDK 示例不会自动创建 AP 或连接路由器，须先在板端完成网络
 | `BL616Camera/Core/HBProtocol.c` | C 语言分片解析、边界检查、重组、ACK 编码 |
 | `BL616Camera/Network/HBUDPClient.m` | 单 socket、串行状态机、启停指令和超时处理 |
 | `BL616Camera/Video/JPEGRenderer.m` | 后台 ImageIO 解码，只保留最新待显示帧 |
-| `BL616Camera/UI/CameraViewController.m` | IP/端口输入、四个功能按钮和实时预览 |
+| `BL616Camera/Network/GXBoardControlClient.m` | TCP 7788 控制指令、逐行回复和超时处理 |
+| `BL616Camera/UI/CameraViewController.m` | IP/端口输入、图传与摄像板控制、实时预览 |
 | `docs/HIBOOSTER.md` | 当前 SDK 库对应的线上协议与兼容性边界 |
 | `tests/test_protocol.c` | 可在 Linux/macOS 运行的协议测试 |
 | `BL616CameraTests/UDPClientTests.m` | 模拟器 UDP 回环及 JPEG 解码测试 |
