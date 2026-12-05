@@ -1,497 +1,536 @@
 // !$*UTF8*$!
 {
-"archiveVersion" = 1;
-"classes" = {
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
 
-};
-"objectVersion" = 56;
-"objects" = {
-316B099BF8CFFA5CBF6F5388 = {
-"isa" = "PBXFileReference";
-"lastKnownFileType" = "sourcecode.c.h";
-"path" = "AppDelegate.h";
-"sourceTree" = "<group>";
-};
-F7DA919FC671ED3448CAC0DC = {
-"isa" = "PBXFileReference";
-"lastKnownFileType" = "sourcecode.c.objc";
-"path" = "AppDelegate.m";
-"sourceTree" = "<group>";
-};
-EBC817544F652A466DB00DE6 = {
-"isa" = "PBXBuildFile";
-"fileRef" = F7DA919FC671ED3448CAC0DC;
-};
-F5A0707D8E20611475685A74 = {
-"isa" = "PBXFileReference";
-"lastKnownFileType" = "sourcecode.c.h";
-"path" = "SceneDelegate.h";
-"sourceTree" = "<group>";
-};
-E6FB6BD3D7A0786FA64FFAD3 = {
-"isa" = "PBXFileReference";
-"lastKnownFileType" = "sourcecode.c.objc";
-"path" = "SceneDelegate.m";
-"sourceTree" = "<group>";
-};
-366E75042AE3FE67F958E9F7 = {
-"isa" = "PBXBuildFile";
-"fileRef" = E6FB6BD3D7A0786FA64FFAD3;
-};
-78C2CF01F44FC0E09678A731 = {
-"isa" = "PBXFileReference";
-"lastKnownFileType" = "sourcecode.c.objc";
-"path" = "main.m";
-"sourceTree" = "<group>";
-};
-D66554E520D5383394D8830B = {
-"isa" = "PBXBuildFile";
-"fileRef" = 78C2CF01F44FC0E09678A731;
-};
-2C274D6222E69BEC216714EE = {
-"isa" = "PBXGroup";
-"children" = (316B099BF8CFFA5CBF6F5388, F7DA919FC671ED3448CAC0DC, F5A0707D8E20611475685A74, E6FB6BD3D7A0786FA64FFAD3, 78C2CF01F44FC0E09678A731);
-"path" = "App";
-"sourceTree" = "<group>";
-};
-28FC675DA7D58A0B89791A0B = {
-"isa" = "PBXFileReference";
-"lastKnownFileType" = "sourcecode.c.c";
-"path" = "HBProtocol.c";
-"sourceTree" = "<group>";
-};
-49CA1948BFB21B218CD41C4C = {
-"isa" = "PBXBuildFile";
-"fileRef" = 28FC675DA7D58A0B89791A0B;
-};
-1A8DE4C16BB733E7D6B7CDA7 = {
-"isa" = "PBXFileReference";
-"lastKnownFileType" = "sourcecode.c.h";
-"path" = "HBProtocol.h";
-"sourceTree" = "<group>";
-};
-47C9C0FFDC5F9ED31E753074 = {
-"isa" = "PBXGroup";
-"children" = (28FC675DA7D58A0B89791A0B, 1A8DE4C16BB733E7D6B7CDA7);
-"path" = "Core";
-"sourceTree" = "<group>";
-};
-1FD71D0B2C192C90ECEF7954 = {
-"isa" = "PBXFileReference";
-"lastKnownFileType" = "sourcecode.c.h";
-"path" = "GXBoardControlClient.h";
-"sourceTree" = "<group>";
-};
-E8D8F99299BC37DD4D378622 = {
-"isa" = "PBXFileReference";
-"lastKnownFileType" = "sourcecode.c.objc";
-"path" = "GXBoardControlClient.m";
-"sourceTree" = "<group>";
-};
-47086563011B1AF7C56DF86B = {
-"isa" = "PBXBuildFile";
-"fileRef" = E8D8F99299BC37DD4D378622;
-};
-DF525092DB256934DF593110 = {
-"isa" = "PBXFileReference";
-"lastKnownFileType" = "sourcecode.c.h";
-"path" = "HBUDPClient.h";
-"sourceTree" = "<group>";
-};
-A385D44DED23C0AC0C0F2764 = {
-"isa" = "PBXFileReference";
-"lastKnownFileType" = "sourcecode.c.objc";
-"path" = "HBUDPClient.m";
-"sourceTree" = "<group>";
-};
-DD0F733C415D20C38A516783 = {
-"isa" = "PBXBuildFile";
-"fileRef" = A385D44DED23C0AC0C0F2764;
-};
-3FC1D8A996E9A3A6BC0E7662 = {
-"isa" = "PBXGroup";
-"children" = (1FD71D0B2C192C90ECEF7954, E8D8F99299BC37DD4D378622, DF525092DB256934DF593110, A385D44DED23C0AC0C0F2764);
-"path" = "Network";
-"sourceTree" = "<group>";
-};
-BC0847BDA5DE1A32A6B3916B = {
-"isa" = "PBXFileReference";
-"lastKnownFileType" = "folder.assetcatalog";
-"path" = "Assets.xcassets";
-"sourceTree" = "<group>";
-};
-4C083A260F99151EFA032874 = {
-"isa" = "PBXBuildFile";
-"fileRef" = BC0847BDA5DE1A32A6B3916B;
-};
-A7B6004A1B17E60F8D4C9884 = {
-"isa" = "PBXFileReference";
-"lastKnownFileType" = "text.plist.xml";
-"path" = "Info.plist";
-"sourceTree" = "<group>";
-};
-50F7C338EB4450B4633B4B1B = {
-"isa" = "PBXGroup";
-"children" = (BC0847BDA5DE1A32A6B3916B, A7B6004A1B17E60F8D4C9884);
-"path" = "Resources";
-"sourceTree" = "<group>";
-};
-AE5634A8A20AAC9BD95B2933 = {
-"isa" = "PBXFileReference";
-"lastKnownFileType" = "sourcecode.c.h";
-"path" = "CameraViewController.h";
-"sourceTree" = "<group>";
-};
-569AFAA9464FA68DF6A7AABD = {
-"isa" = "PBXFileReference";
-"lastKnownFileType" = "sourcecode.c.objc";
-"path" = "CameraViewController.m";
-"sourceTree" = "<group>";
-};
-4E4F38A8910124D7A2A056ED = {
-"isa" = "PBXBuildFile";
-"fileRef" = 569AFAA9464FA68DF6A7AABD;
-};
-5A14BFD51FC9AF04111E27DB = {
-"isa" = "PBXGroup";
-"children" = (AE5634A8A20AAC9BD95B2933, 569AFAA9464FA68DF6A7AABD);
-"path" = "UI";
-"sourceTree" = "<group>";
-};
-ACF72BC641381E61E4F17E87 = {
-"isa" = "PBXFileReference";
-"lastKnownFileType" = "sourcecode.c.h";
-"path" = "JPEGRenderer.h";
-"sourceTree" = "<group>";
-};
-A04816C16F4036D9FD125BB9 = {
-"isa" = "PBXFileReference";
-"lastKnownFileType" = "sourcecode.c.objc";
-"path" = "JPEGRenderer.m";
-"sourceTree" = "<group>";
-};
-10B88D15C01B5C841E501C1D = {
-"isa" = "PBXBuildFile";
-"fileRef" = A04816C16F4036D9FD125BB9;
-};
-1939AB21F8EBF848BD9B214D = {
-"isa" = "PBXGroup";
-"children" = (ACF72BC641381E61E4F17E87, A04816C16F4036D9FD125BB9);
-"path" = "Video";
-"sourceTree" = "<group>";
-};
-04605FF3EA55FF2BA6A5A62B = {
-"isa" = "PBXGroup";
-"children" = (2C274D6222E69BEC216714EE, 47C9C0FFDC5F9ED31E753074, 3FC1D8A996E9A3A6BC0E7662, 50F7C338EB4450B4633B4B1B, 5A14BFD51FC9AF04111E27DB, 1939AB21F8EBF848BD9B214D);
-"path" = "BL616Camera";
-"sourceTree" = "<group>";
-};
-F5B53CB60C85D3A708832158 = {
-"isa" = "PBXFileReference";
-"lastKnownFileType" = "sourcecode.c.objc";
-"path" = "GXBoardControlClientTests.m";
-"sourceTree" = "<group>";
-};
-A11E6F89F39063701CDE543A = {
-"isa" = "PBXBuildFile";
-"fileRef" = F5B53CB60C85D3A708832158;
-};
-070D5A2D2BF97A04E0110AC7 = {
-"isa" = "PBXFileReference";
-"lastKnownFileType" = "sourcecode.c.objc";
-"path" = "UDPClientTests.m";
-"sourceTree" = "<group>";
-};
-D6CD98819F9EB2F286AA74BF = {
-"isa" = "PBXBuildFile";
-"fileRef" = 070D5A2D2BF97A04E0110AC7;
-};
-0FCB19518651E498C441EDF8 = {
-"isa" = "PBXGroup";
-"children" = (F5B53CB60C85D3A708832158, 070D5A2D2BF97A04E0110AC7);
-"path" = "BL616CameraTests";
-"sourceTree" = "<group>";
-};
-5718BA8B2965F0F686C8E55B = {
-"isa" = "PBXFileReference";
-"explicitFileType" = "wrapper.application";
-"includeInIndex" = 0;
-"path" = "BL616Camera.app";
-"sourceTree" = "BUILT_PRODUCTS_DIR";
-};
-4EF5F27FC2840F4EF5595DEE = {
-"isa" = "PBXFileReference";
-"explicitFileType" = "wrapper.cfbundle";
-"includeInIndex" = 0;
-"path" = "BL616CameraTests.xctest";
-"sourceTree" = "BUILT_PRODUCTS_DIR";
-};
-FBDC4F23F93125BBEEAE800C = {
-"isa" = "PBXGroup";
-"children" = (5718BA8B2965F0F686C8E55B, 4EF5F27FC2840F4EF5595DEE);
-"name" = "Products";
-"sourceTree" = "<group>";
-};
-6CFC827E67DCAE34C72B9CED = {
-"isa" = "PBXGroup";
-"children" = (04605FF3EA55FF2BA6A5A62B, 0FCB19518651E498C441EDF8, FBDC4F23F93125BBEEAE800C);
-"sourceTree" = "<group>";
-};
-C4EAF08ACA0E2E127E4E421B = {
-"isa" = "XCRemoteSwiftPackageReference";
-"repositoryURL" = "https://github.com/robbiehanson/CocoaAsyncSocket.git";
-"requirement" = {
-"kind" = "exactVersion";
-"version" = "7.6.5";
-};
-};
-2BBA64574F1003EB2181B694 = {
-"isa" = "XCSwiftPackageProductDependency";
-"package" = C4EAF08ACA0E2E127E4E421B;
-"productName" = "CocoaAsyncSocket";
-};
-B4B5BABF2DDB455E44208CA4 = {
-"isa" = "PBXFileReference";
-"lastKnownFileType" = "wrapper.framework";
-"path" = "System/Library/Frameworks/UIKit.framework";
-"sourceTree" = "SDKROOT";
-};
-F82D24BB7E499E8A0BF0AB24 = {
-"isa" = "PBXBuildFile";
-"fileRef" = B4B5BABF2DDB455E44208CA4;
-};
-9CFA0EE34D7252BA885E40E3 = {
-"isa" = "PBXFileReference";
-"lastKnownFileType" = "wrapper.framework";
-"path" = "System/Library/Frameworks/ImageIO.framework";
-"sourceTree" = "SDKROOT";
-};
-8FC09F859718C58D9FA08890 = {
-"isa" = "PBXBuildFile";
-"fileRef" = 9CFA0EE34D7252BA885E40E3;
-};
-32712494034284B3115E3790 = {
-"isa" = "PBXBuildFile";
-"productRef" = 2BBA64574F1003EB2181B694;
-};
-C5F699B373C5EB12A87BB50E = {
-"isa" = "PBXBuildFile";
-"productRef" = 2BBA64574F1003EB2181B694;
-};
-2D764CD838DB39F040AA7EC4 = {
-"isa" = "PBXSourcesBuildPhase";
-"buildActionMask" = 2147483647;
-"files" = (EBC817544F652A466DB00DE6, 366E75042AE3FE67F958E9F7, D66554E520D5383394D8830B, 49CA1948BFB21B218CD41C4C, 47086563011B1AF7C56DF86B, DD0F733C415D20C38A516783, 4E4F38A8910124D7A2A056ED, 10B88D15C01B5C841E501C1D);
-"runOnlyForDeploymentPostprocessing" = 0;
-};
-12384B5908BE5FE5B3301CEE = {
-"isa" = "PBXFrameworksBuildPhase";
-"buildActionMask" = 2147483647;
-"files" = (F82D24BB7E499E8A0BF0AB24, 8FC09F859718C58D9FA08890, 32712494034284B3115E3790);
-"runOnlyForDeploymentPostprocessing" = 0;
-};
-06F5DC629BD46AAFD46564D1 = {
-"isa" = "PBXResourcesBuildPhase";
-"buildActionMask" = 2147483647;
-"files" = (4C083A260F99151EFA032874);
-"runOnlyForDeploymentPostprocessing" = 0;
-};
-9F3002A5D69B22D357A58AA9 = {
-"isa" = "PBXSourcesBuildPhase";
-"buildActionMask" = 2147483647;
-"files" = (A11E6F89F39063701CDE543A, D6CD98819F9EB2F286AA74BF);
-"runOnlyForDeploymentPostprocessing" = 0;
-};
-99C7943D90D870A50ADE9160 = {
-"isa" = "PBXFrameworksBuildPhase";
-"buildActionMask" = 2147483647;
-"files" = (C5F699B373C5EB12A87BB50E);
-"runOnlyForDeploymentPostprocessing" = 0;
-};
-C584AE92222380FB29B6223F = {
-"isa" = "PBXResourcesBuildPhase";
-"buildActionMask" = 2147483647;
-"files" = ();
-"runOnlyForDeploymentPostprocessing" = 0;
-};
-89E1FD6268CC0F221A2BE178 = {
-"isa" = "XCBuildConfiguration";
-"buildSettings" = {
-"CLANG_ENABLE_MODULES" = "YES";
-"CLANG_ENABLE_OBJC_ARC" = "YES";
-"GCC_C_LANGUAGE_STANDARD" = "c11";
-"IPHONEOS_DEPLOYMENT_TARGET" = "15.0";
-"SDKROOT" = "iphoneos";
-"GCC_WARN_INHIBIT_ALL_WARNINGS" = "NO";
-"CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF" = "YES";
-"GCC_WARN_UNUSED_VARIABLE" = "YES";
-"GCC_OPTIMIZATION_LEVEL" = "0";
-"DEBUG_INFORMATION_FORMAT" = "dwarf";
-"ONLY_ACTIVE_ARCH" = "YES";
-"ENABLE_TESTABILITY" = "YES";
-};
-"name" = "Debug";
-};
-E6DE6C99132752C914FEF632 = {
-"isa" = "XCBuildConfiguration";
-"buildSettings" = {
-"CLANG_ENABLE_MODULES" = "YES";
-"CLANG_ENABLE_OBJC_ARC" = "YES";
-"GCC_C_LANGUAGE_STANDARD" = "c11";
-"IPHONEOS_DEPLOYMENT_TARGET" = "15.0";
-"SDKROOT" = "iphoneos";
-"GCC_WARN_INHIBIT_ALL_WARNINGS" = "NO";
-"CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF" = "YES";
-"GCC_WARN_UNUSED_VARIABLE" = "YES";
-"GCC_OPTIMIZATION_LEVEL" = "s";
-"DEBUG_INFORMATION_FORMAT" = "dwarf-with-dsym";
-"ONLY_ACTIVE_ARCH" = "NO";
-"ENABLE_TESTABILITY" = "NO";
-};
-"name" = "Release";
-};
-862894B703A6DEDF96A9DD6C = {
-"isa" = "XCConfigurationList";
-"buildConfigurations" = (89E1FD6268CC0F221A2BE178, E6DE6C99132752C914FEF632);
-"defaultConfigurationIsVisible" = 0;
-"defaultConfigurationName" = "Release";
-};
-E9B2E96ABC5F6856F2BE79CF = {
-"isa" = "XCBuildConfiguration";
-"buildSettings" = {
-"CODE_SIGN_STYLE" = "Automatic";
-"TARGETED_DEVICE_FAMILY" = "1,2";
-"HEADER_SEARCH_PATHS" = ("$(inherited)", "$(SRCROOT)/BL616Camera/App", "$(SRCROOT)/BL616Camera/Core", "$(SRCROOT)/BL616Camera/Network", "$(SRCROOT)/BL616Camera/UI", "$(SRCROOT)/BL616Camera/Video");
-"INFOPLIST_FILE" = "BL616Camera/Resources/Info.plist";
-"GENERATE_INFOPLIST_FILE" = "NO";
-"ASSETCATALOG_COMPILER_APPICON_NAME" = "AppIcon";
-"PRODUCT_BUNDLE_IDENTIFIER" = "com.guanxukeji.BL616Camera";
-"PRODUCT_NAME" = "$(TARGET_NAME)";
-"CURRENT_PROJECT_VERSION" = "1";
-"MARKETING_VERSION" = "0.1.0";
-};
-"name" = "Debug";
-};
-5A8C91857F674E16E2724F47 = {
-"isa" = "XCBuildConfiguration";
-"buildSettings" = {
-"CODE_SIGN_STYLE" = "Automatic";
-"TARGETED_DEVICE_FAMILY" = "1,2";
-"HEADER_SEARCH_PATHS" = ("$(inherited)", "$(SRCROOT)/BL616Camera/App", "$(SRCROOT)/BL616Camera/Core", "$(SRCROOT)/BL616Camera/Network", "$(SRCROOT)/BL616Camera/UI", "$(SRCROOT)/BL616Camera/Video");
-"INFOPLIST_FILE" = "BL616Camera/Resources/Info.plist";
-"GENERATE_INFOPLIST_FILE" = "NO";
-"ASSETCATALOG_COMPILER_APPICON_NAME" = "AppIcon";
-"PRODUCT_BUNDLE_IDENTIFIER" = "com.guanxukeji.BL616Camera";
-"PRODUCT_NAME" = "$(TARGET_NAME)";
-"CURRENT_PROJECT_VERSION" = "1";
-"MARKETING_VERSION" = "0.1.0";
-};
-"name" = "Release";
-};
-F37922C48DA5978D02C9E50E = {
-"isa" = "XCConfigurationList";
-"buildConfigurations" = (E9B2E96ABC5F6856F2BE79CF, 5A8C91857F674E16E2724F47);
-"defaultConfigurationIsVisible" = 0;
-"defaultConfigurationName" = "Release";
-};
-FCB48D8F88BCDB0ED9FADFD7 = {
-"isa" = "XCBuildConfiguration";
-"buildSettings" = {
-"CODE_SIGN_STYLE" = "Automatic";
-"TARGETED_DEVICE_FAMILY" = "1,2";
-"HEADER_SEARCH_PATHS" = ("$(inherited)", "$(SRCROOT)/BL616Camera/App", "$(SRCROOT)/BL616Camera/Core", "$(SRCROOT)/BL616Camera/Network", "$(SRCROOT)/BL616Camera/UI", "$(SRCROOT)/BL616Camera/Video");
-"GENERATE_INFOPLIST_FILE" = "YES";
-"PRODUCT_BUNDLE_IDENTIFIER" = "com.guanxukeji.BL616CameraTests";
-"PRODUCT_NAME" = "$(TARGET_NAME)";
-"TEST_HOST" = "$(BUILT_PRODUCTS_DIR)/BL616Camera.app/BL616Camera";
-"BUNDLE_LOADER" = "$(TEST_HOST)";
-"FRAMEWORK_SEARCH_PATHS" = ("$(inherited)", "$(PLATFORM_DIR)/Developer/Library/Frameworks");
-};
-"name" = "Debug";
-};
-942EEBBACD6C88CAE7F29B29 = {
-"isa" = "XCBuildConfiguration";
-"buildSettings" = {
-"CODE_SIGN_STYLE" = "Automatic";
-"TARGETED_DEVICE_FAMILY" = "1,2";
-"HEADER_SEARCH_PATHS" = ("$(inherited)", "$(SRCROOT)/BL616Camera/App", "$(SRCROOT)/BL616Camera/Core", "$(SRCROOT)/BL616Camera/Network", "$(SRCROOT)/BL616Camera/UI", "$(SRCROOT)/BL616Camera/Video");
-"GENERATE_INFOPLIST_FILE" = "YES";
-"PRODUCT_BUNDLE_IDENTIFIER" = "com.guanxukeji.BL616CameraTests";
-"PRODUCT_NAME" = "$(TARGET_NAME)";
-"TEST_HOST" = "$(BUILT_PRODUCTS_DIR)/BL616Camera.app/BL616Camera";
-"BUNDLE_LOADER" = "$(TEST_HOST)";
-"FRAMEWORK_SEARCH_PATHS" = ("$(inherited)", "$(PLATFORM_DIR)/Developer/Library/Frameworks");
-};
-"name" = "Release";
-};
-BECB265224D91761C05FDA33 = {
-"isa" = "XCConfigurationList";
-"buildConfigurations" = (FCB48D8F88BCDB0ED9FADFD7, 942EEBBACD6C88CAE7F29B29);
-"defaultConfigurationIsVisible" = 0;
-"defaultConfigurationName" = "Release";
-};
-83A8297435215A3C81E6A85B = {
-"isa" = "PBXContainerItemProxy";
-"containerPortal" = 98F54143AB4E86B28C3AFEE0;
-"proxyType" = 1;
-"remoteGlobalIDString" = 7D1043473D55BFA90E8530D3;
-"remoteInfo" = "BL616Camera";
-};
-6E581A665F98C7986760C02E = {
-"isa" = "PBXTargetDependency";
-"target" = 7D1043473D55BFA90E8530D3;
-"targetProxy" = 83A8297435215A3C81E6A85B;
-};
-7D1043473D55BFA90E8530D3 = {
-"isa" = "PBXNativeTarget";
-"buildConfigurationList" = F37922C48DA5978D02C9E50E;
-"buildPhases" = (2D764CD838DB39F040AA7EC4, 12384B5908BE5FE5B3301CEE, 06F5DC629BD46AAFD46564D1);
-"buildRules" = ();
-"dependencies" = ();
-"name" = "BL616Camera";
-"packageProductDependencies" = (2BBA64574F1003EB2181B694);
-"productName" = "BL616Camera";
-"productReference" = 5718BA8B2965F0F686C8E55B;
-"productType" = "com.apple.product-type.application";
-};
-A94A8FE5CCB19BA61C4C0873 = {
-"isa" = "PBXNativeTarget";
-"buildConfigurationList" = BECB265224D91761C05FDA33;
-"buildPhases" = (9F3002A5D69B22D357A58AA9, 99C7943D90D870A50ADE9160, C584AE92222380FB29B6223F);
-"buildRules" = ();
-"dependencies" = (6E581A665F98C7986760C02E);
-"name" = "BL616CameraTests";
-"packageProductDependencies" = (2BBA64574F1003EB2181B694);
-"productName" = "BL616CameraTests";
-"productReference" = 4EF5F27FC2840F4EF5595DEE;
-"productType" = "com.apple.product-type.bundle.unit-test";
-};
-98F54143AB4E86B28C3AFEE0 = {
-"isa" = "PBXProject";
-"attributes" = {
-"LastUpgradeCheck" = "1500";
-"TargetAttributes" = {
-7D1043473D55BFA90E8530D3 = {
-"CreatedOnToolsVersion" = "15.0";
-};
-A94A8FE5CCB19BA61C4C0873 = {
-"CreatedOnToolsVersion" = "15.0";
-"TestTargetID" = 7D1043473D55BFA90E8530D3;
-};
-};
-};
-"buildConfigurationList" = 862894B703A6DEDF96A9DD6C;
-"compatibilityVersion" = "Xcode 14.0";
-"developmentRegion" = "zh_CN";
-"hasScannedForEncodings" = 0;
-"knownRegions" = ("zh_CN", "en", "Base");
-"mainGroup" = 6CFC827E67DCAE34C72B9CED;
-"productRefGroup" = FBDC4F23F93125BBEEAE800C;
-"projectDirPath" = "";
-"projectRoot" = "";
-"packageReferences" = (C4EAF08ACA0E2E127E4E421B);
-"targets" = (7D1043473D55BFA90E8530D3, A94A8FE5CCB19BA61C4C0873);
-};
-};
-"rootObject" = 98F54143AB4E86B28C3AFEE0;
+/* Begin PBXBuildFile section */
+		10B88D15C01B5C841E501C1D /* JPEGRenderer.m in Sources */ = {isa = PBXBuildFile; fileRef = A04816C16F4036D9FD125BB9 /* JPEGRenderer.m */; };
+		32712494034284B3115E3790 /* CocoaAsyncSocket in Frameworks */ = {isa = PBXBuildFile; productRef = 2BBA64574F1003EB2181B694 /* CocoaAsyncSocket */; };
+		366E75042AE3FE67F958E9F7 /* SceneDelegate.m in Sources */ = {isa = PBXBuildFile; fileRef = E6FB6BD3D7A0786FA64FFAD3 /* SceneDelegate.m */; };
+		47086563011B1AF7C56DF86B /* GXBoardControlClient.m in Sources */ = {isa = PBXBuildFile; fileRef = E8D8F99299BC37DD4D378622 /* GXBoardControlClient.m */; };
+		49CA1948BFB21B218CD41C4C /* HBProtocol.c in Sources */ = {isa = PBXBuildFile; fileRef = 28FC675DA7D58A0B89791A0B /* HBProtocol.c */; };
+		4C083A260F99151EFA032874 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = BC0847BDA5DE1A32A6B3916B /* Assets.xcassets */; };
+		4E4F38A8910124D7A2A056ED /* CameraViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = 569AFAA9464FA68DF6A7AABD /* CameraViewController.m */; };
+		8FC09F859718C58D9FA08890 /* System/Library/Frameworks/ImageIO.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 9CFA0EE34D7252BA885E40E3 /* System/Library/Frameworks/ImageIO.framework */; };
+		9F12E10030C3ACF60091610B /* LocalNetworkPrivacy.m in Sources */ = {isa = PBXBuildFile; fileRef = 9F12E0FE30C3ACF60091610B /* LocalNetworkPrivacy.m */; };
+		A11E6F89F39063701CDE543A /* GXBoardControlClientTests.m in Sources */ = {isa = PBXBuildFile; fileRef = F5B53CB60C85D3A708832158 /* GXBoardControlClientTests.m */; };
+		C5F699B373C5EB12A87BB50E /* CocoaAsyncSocket in Frameworks */ = {isa = PBXBuildFile; productRef = 2BBA64574F1003EB2181B694 /* CocoaAsyncSocket */; };
+		D66554E520D5383394D8830B /* main.m in Sources */ = {isa = PBXBuildFile; fileRef = 78C2CF01F44FC0E09678A731 /* main.m */; };
+		D6CD98819F9EB2F286AA74BF /* UDPClientTests.m in Sources */ = {isa = PBXBuildFile; fileRef = 070D5A2D2BF97A04E0110AC7 /* UDPClientTests.m */; };
+		DD0F733C415D20C38A516783 /* HBUDPClient.m in Sources */ = {isa = PBXBuildFile; fileRef = A385D44DED23C0AC0C0F2764 /* HBUDPClient.m */; };
+		EBC817544F652A466DB00DE6 /* AppDelegate.m in Sources */ = {isa = PBXBuildFile; fileRef = F7DA919FC671ED3448CAC0DC /* AppDelegate.m */; };
+		F82D24BB7E499E8A0BF0AB24 /* System/Library/Frameworks/UIKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = B4B5BABF2DDB455E44208CA4 /* System/Library/Frameworks/UIKit.framework */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		83A8297435215A3C81E6A85B /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 98F54143AB4E86B28C3AFEE0 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 7D1043473D55BFA90E8530D3;
+			remoteInfo = BL616Camera;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		070D5A2D2BF97A04E0110AC7 /* UDPClientTests.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = UDPClientTests.m; sourceTree = "<group>"; };
+		1A8DE4C16BB733E7D6B7CDA7 /* HBProtocol.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = HBProtocol.h; sourceTree = "<group>"; };
+		1FD71D0B2C192C90ECEF7954 /* GXBoardControlClient.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = GXBoardControlClient.h; sourceTree = "<group>"; };
+		28FC675DA7D58A0B89791A0B /* HBProtocol.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = HBProtocol.c; sourceTree = "<group>"; };
+		316B099BF8CFFA5CBF6F5388 /* AppDelegate.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = AppDelegate.h; sourceTree = "<group>"; };
+		4EF5F27FC2840F4EF5595DEE /* BL616CameraTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = BL616CameraTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		569AFAA9464FA68DF6A7AABD /* CameraViewController.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = CameraViewController.m; sourceTree = "<group>"; };
+		5718BA8B2965F0F686C8E55B /* BL616Camera.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = BL616Camera.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		78C2CF01F44FC0E09678A731 /* main.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = main.m; sourceTree = "<group>"; };
+		9CFA0EE34D7252BA885E40E3 /* System/Library/Frameworks/ImageIO.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; path = System/Library/Frameworks/ImageIO.framework; sourceTree = SDKROOT; };
+		9F12E0FD30C3ACF60091610B /* LocalNetworkPrivacy.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = LocalNetworkPrivacy.h; sourceTree = "<group>"; };
+		9F12E0FE30C3ACF60091610B /* LocalNetworkPrivacy.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = LocalNetworkPrivacy.m; sourceTree = "<group>"; };
+		A04816C16F4036D9FD125BB9 /* JPEGRenderer.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = JPEGRenderer.m; sourceTree = "<group>"; };
+		A385D44DED23C0AC0C0F2764 /* HBUDPClient.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = HBUDPClient.m; sourceTree = "<group>"; };
+		A7B6004A1B17E60F8D4C9884 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		ACF72BC641381E61E4F17E87 /* JPEGRenderer.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = JPEGRenderer.h; sourceTree = "<group>"; };
+		AE5634A8A20AAC9BD95B2933 /* CameraViewController.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = CameraViewController.h; sourceTree = "<group>"; };
+		B4B5BABF2DDB455E44208CA4 /* System/Library/Frameworks/UIKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; path = System/Library/Frameworks/UIKit.framework; sourceTree = SDKROOT; };
+		BC0847BDA5DE1A32A6B3916B /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		DF525092DB256934DF593110 /* HBUDPClient.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = HBUDPClient.h; sourceTree = "<group>"; };
+		E6FB6BD3D7A0786FA64FFAD3 /* SceneDelegate.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = SceneDelegate.m; sourceTree = "<group>"; };
+		E8D8F99299BC37DD4D378622 /* GXBoardControlClient.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = GXBoardControlClient.m; sourceTree = "<group>"; };
+		F5A0707D8E20611475685A74 /* SceneDelegate.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = SceneDelegate.h; sourceTree = "<group>"; };
+		F5B53CB60C85D3A708832158 /* GXBoardControlClientTests.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = GXBoardControlClientTests.m; sourceTree = "<group>"; };
+		F7DA919FC671ED3448CAC0DC /* AppDelegate.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = AppDelegate.m; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		12384B5908BE5FE5B3301CEE /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F82D24BB7E499E8A0BF0AB24 /* System/Library/Frameworks/UIKit.framework in Frameworks */,
+				8FC09F859718C58D9FA08890 /* System/Library/Frameworks/ImageIO.framework in Frameworks */,
+				32712494034284B3115E3790 /* CocoaAsyncSocket in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		99C7943D90D870A50ADE9160 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C5F699B373C5EB12A87BB50E /* CocoaAsyncSocket in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		04605FF3EA55FF2BA6A5A62B /* BL616Camera */ = {
+			isa = PBXGroup;
+			children = (
+				9F12E0FF30C3ACF60091610B /* PrivacyRQ */,
+				2C274D6222E69BEC216714EE /* App */,
+				47C9C0FFDC5F9ED31E753074 /* Core */,
+				3FC1D8A996E9A3A6BC0E7662 /* Network */,
+				50F7C338EB4450B4633B4B1B /* Resources */,
+				5A14BFD51FC9AF04111E27DB /* UI */,
+				1939AB21F8EBF848BD9B214D /* Video */,
+			);
+			path = BL616Camera;
+			sourceTree = "<group>";
+		};
+		0FCB19518651E498C441EDF8 /* BL616CameraTests */ = {
+			isa = PBXGroup;
+			children = (
+				F5B53CB60C85D3A708832158 /* GXBoardControlClientTests.m */,
+				070D5A2D2BF97A04E0110AC7 /* UDPClientTests.m */,
+			);
+			path = BL616CameraTests;
+			sourceTree = "<group>";
+		};
+		1939AB21F8EBF848BD9B214D /* Video */ = {
+			isa = PBXGroup;
+			children = (
+				ACF72BC641381E61E4F17E87 /* JPEGRenderer.h */,
+				A04816C16F4036D9FD125BB9 /* JPEGRenderer.m */,
+			);
+			path = Video;
+			sourceTree = "<group>";
+		};
+		2C274D6222E69BEC216714EE /* App */ = {
+			isa = PBXGroup;
+			children = (
+				316B099BF8CFFA5CBF6F5388 /* AppDelegate.h */,
+				F7DA919FC671ED3448CAC0DC /* AppDelegate.m */,
+				F5A0707D8E20611475685A74 /* SceneDelegate.h */,
+				E6FB6BD3D7A0786FA64FFAD3 /* SceneDelegate.m */,
+				78C2CF01F44FC0E09678A731 /* main.m */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		3FC1D8A996E9A3A6BC0E7662 /* Network */ = {
+			isa = PBXGroup;
+			children = (
+				1FD71D0B2C192C90ECEF7954 /* GXBoardControlClient.h */,
+				E8D8F99299BC37DD4D378622 /* GXBoardControlClient.m */,
+				DF525092DB256934DF593110 /* HBUDPClient.h */,
+				A385D44DED23C0AC0C0F2764 /* HBUDPClient.m */,
+			);
+			path = Network;
+			sourceTree = "<group>";
+		};
+		47C9C0FFDC5F9ED31E753074 /* Core */ = {
+			isa = PBXGroup;
+			children = (
+				28FC675DA7D58A0B89791A0B /* HBProtocol.c */,
+				1A8DE4C16BB733E7D6B7CDA7 /* HBProtocol.h */,
+			);
+			path = Core;
+			sourceTree = "<group>";
+		};
+		50F7C338EB4450B4633B4B1B /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				BC0847BDA5DE1A32A6B3916B /* Assets.xcassets */,
+				A7B6004A1B17E60F8D4C9884 /* Info.plist */,
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
+		5A14BFD51FC9AF04111E27DB /* UI */ = {
+			isa = PBXGroup;
+			children = (
+				AE5634A8A20AAC9BD95B2933 /* CameraViewController.h */,
+				569AFAA9464FA68DF6A7AABD /* CameraViewController.m */,
+			);
+			path = UI;
+			sourceTree = "<group>";
+		};
+		6CFC827E67DCAE34C72B9CED = {
+			isa = PBXGroup;
+			children = (
+				04605FF3EA55FF2BA6A5A62B /* BL616Camera */,
+				0FCB19518651E498C441EDF8 /* BL616CameraTests */,
+				FBDC4F23F93125BBEEAE800C /* Products */,
+				9F12E0FC30C3AAE70091610B /* Recovered References */,
+			);
+			sourceTree = "<group>";
+		};
+		9F12E0FC30C3AAE70091610B /* Recovered References */ = {
+			isa = PBXGroup;
+			children = (
+				B4B5BABF2DDB455E44208CA4 /* System/Library/Frameworks/UIKit.framework */,
+				9CFA0EE34D7252BA885E40E3 /* System/Library/Frameworks/ImageIO.framework */,
+			);
+			name = "Recovered References";
+			sourceTree = "<group>";
+		};
+		9F12E0FF30C3ACF60091610B /* PrivacyRQ */ = {
+			isa = PBXGroup;
+			children = (
+				9F12E0FD30C3ACF60091610B /* LocalNetworkPrivacy.h */,
+				9F12E0FE30C3ACF60091610B /* LocalNetworkPrivacy.m */,
+			);
+			path = PrivacyRQ;
+			sourceTree = "<group>";
+		};
+		FBDC4F23F93125BBEEAE800C /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				5718BA8B2965F0F686C8E55B /* BL616Camera.app */,
+				4EF5F27FC2840F4EF5595DEE /* BL616CameraTests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		7D1043473D55BFA90E8530D3 /* BL616Camera */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = F37922C48DA5978D02C9E50E /* Build configuration list for PBXNativeTarget "BL616Camera" */;
+			buildPhases = (
+				2D764CD838DB39F040AA7EC4 /* Sources */,
+				12384B5908BE5FE5B3301CEE /* Frameworks */,
+				06F5DC629BD46AAFD46564D1 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = BL616Camera;
+			packageProductDependencies = (
+				2BBA64574F1003EB2181B694 /* CocoaAsyncSocket */,
+			);
+			productName = BL616Camera;
+			productReference = 5718BA8B2965F0F686C8E55B /* BL616Camera.app */;
+			productType = "com.apple.product-type.application";
+		};
+		A94A8FE5CCB19BA61C4C0873 /* BL616CameraTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = BECB265224D91761C05FDA33 /* Build configuration list for PBXNativeTarget "BL616CameraTests" */;
+			buildPhases = (
+				9F3002A5D69B22D357A58AA9 /* Sources */,
+				99C7943D90D870A50ADE9160 /* Frameworks */,
+				C584AE92222380FB29B6223F /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				6E581A665F98C7986760C02E /* PBXTargetDependency */,
+			);
+			name = BL616CameraTests;
+			packageProductDependencies = (
+				2BBA64574F1003EB2181B694 /* CocoaAsyncSocket */,
+			);
+			productName = BL616CameraTests;
+			productReference = 4EF5F27FC2840F4EF5595DEE /* BL616CameraTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		98F54143AB4E86B28C3AFEE0 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				LastUpgradeCheck = 1500;
+				TargetAttributes = {
+					7D1043473D55BFA90E8530D3 = {
+						CreatedOnToolsVersion = 15.0;
+					};
+					A94A8FE5CCB19BA61C4C0873 = {
+						CreatedOnToolsVersion = 15.0;
+						TestTargetID = 7D1043473D55BFA90E8530D3;
+					};
+				};
+			};
+			buildConfigurationList = 862894B703A6DEDF96A9DD6C /* Build configuration list for PBXProject "BL616Camera" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = zh_CN;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				zh_CN,
+				en,
+				Base,
+			);
+			mainGroup = 6CFC827E67DCAE34C72B9CED;
+			packageReferences = (
+				C4EAF08ACA0E2E127E4E421B /* XCRemoteSwiftPackageReference "CocoaAsyncSocket" */,
+			);
+			productRefGroup = FBDC4F23F93125BBEEAE800C /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				7D1043473D55BFA90E8530D3 /* BL616Camera */,
+				A94A8FE5CCB19BA61C4C0873 /* BL616CameraTests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		06F5DC629BD46AAFD46564D1 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				4C083A260F99151EFA032874 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		C584AE92222380FB29B6223F /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		2D764CD838DB39F040AA7EC4 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				9F12E10030C3ACF60091610B /* LocalNetworkPrivacy.m in Sources */,
+				EBC817544F652A466DB00DE6 /* AppDelegate.m in Sources */,
+				366E75042AE3FE67F958E9F7 /* SceneDelegate.m in Sources */,
+				D66554E520D5383394D8830B /* main.m in Sources */,
+				49CA1948BFB21B218CD41C4C /* HBProtocol.c in Sources */,
+				47086563011B1AF7C56DF86B /* GXBoardControlClient.m in Sources */,
+				DD0F733C415D20C38A516783 /* HBUDPClient.m in Sources */,
+				4E4F38A8910124D7A2A056ED /* CameraViewController.m in Sources */,
+				10B88D15C01B5C841E501C1D /* JPEGRenderer.m in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		9F3002A5D69B22D357A58AA9 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A11E6F89F39063701CDE543A /* GXBoardControlClientTests.m in Sources */,
+				D6CD98819F9EB2F286AA74BF /* UDPClientTests.m in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		6E581A665F98C7986760C02E /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 7D1043473D55BFA90E8530D3 /* BL616Camera */;
+			targetProxy = 83A8297435215A3C81E6A85B /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		5A8C91857F674E16E2724F47 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "Apple Development: Guan Zhi (JMMVE7P3A3)";
+				CODE_SIGN_STYLE = Manual;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = ZGRXVL5577;
+				GENERATE_INFOPLIST_FILE = NO;
+				HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(SRCROOT)/BL616Camera/App",
+					"$(SRCROOT)/BL616Camera/Core",
+					"$(SRCROOT)/BL616Camera/Network",
+					"$(SRCROOT)/BL616Camera/UI",
+					"$(SRCROOT)/BL616Camera/Video",
+				);
+				INFOPLIST_FILE = BL616Camera/Resources/Info.plist;
+				MARKETING_VERSION = 0.2.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.gz.cardashboard;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PROVISIONING_PROFILE_SPECIFIER = CardashDevPF20260724;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		89E1FD6268CC0F221A2BE178 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = c11;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_WARN_INHIBIT_ALL_WARNINGS = NO;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+			};
+			name = Debug;
+		};
+		942EEBBACD6C88CAE7F29B29 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(PLATFORM_DIR)/Developer/Library/Frameworks",
+				);
+				GENERATE_INFOPLIST_FILE = YES;
+				HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(SRCROOT)/BL616Camera/App",
+					"$(SRCROOT)/BL616Camera/Core",
+					"$(SRCROOT)/BL616Camera/Network",
+					"$(SRCROOT)/BL616Camera/UI",
+					"$(SRCROOT)/BL616Camera/Video",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.guanxukeji.BL616CameraTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/BL616Camera.app/BL616Camera";
+			};
+			name = Release;
+		};
+		E6DE6C99132752C914FEF632 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_TESTABILITY = NO;
+				GCC_C_LANGUAGE_STANDARD = c11;
+				GCC_OPTIMIZATION_LEVEL = s;
+				GCC_WARN_INHIBIT_ALL_WARNINGS = NO;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				ONLY_ACTIVE_ARCH = NO;
+				SDKROOT = iphoneos;
+			};
+			name = Release;
+		};
+		E9B2E96ABC5F6856F2BE79CF /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "Apple Development: Guan Zhi (JMMVE7P3A3)";
+				CODE_SIGN_STYLE = Manual;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = ZGRXVL5577;
+				GENERATE_INFOPLIST_FILE = NO;
+				HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(SRCROOT)/BL616Camera/App",
+					"$(SRCROOT)/BL616Camera/Core",
+					"$(SRCROOT)/BL616Camera/Network",
+					"$(SRCROOT)/BL616Camera/UI",
+					"$(SRCROOT)/BL616Camera/Video",
+				);
+				INFOPLIST_FILE = BL616Camera/Resources/Info.plist;
+				MARKETING_VERSION = 0.2.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.gz.cardashboard;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PROVISIONING_PROFILE_SPECIFIER = CardashDevPF20260724;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		FCB48D8F88BCDB0ED9FADFD7 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(PLATFORM_DIR)/Developer/Library/Frameworks",
+				);
+				GENERATE_INFOPLIST_FILE = YES;
+				HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(SRCROOT)/BL616Camera/App",
+					"$(SRCROOT)/BL616Camera/Core",
+					"$(SRCROOT)/BL616Camera/Network",
+					"$(SRCROOT)/BL616Camera/UI",
+					"$(SRCROOT)/BL616Camera/Video",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.guanxukeji.BL616CameraTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/BL616Camera.app/BL616Camera";
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		862894B703A6DEDF96A9DD6C /* Build configuration list for PBXProject "BL616Camera" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				89E1FD6268CC0F221A2BE178 /* Debug */,
+				E6DE6C99132752C914FEF632 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		BECB265224D91761C05FDA33 /* Build configuration list for PBXNativeTarget "BL616CameraTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				FCB48D8F88BCDB0ED9FADFD7 /* Debug */,
+				942EEBBACD6C88CAE7F29B29 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		F37922C48DA5978D02C9E50E /* Build configuration list for PBXNativeTarget "BL616Camera" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				E9B2E96ABC5F6856F2BE79CF /* Debug */,
+				5A8C91857F674E16E2724F47 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		C4EAF08ACA0E2E127E4E421B /* XCRemoteSwiftPackageReference "CocoaAsyncSocket" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/robbiehanson/CocoaAsyncSocket.git";
+			requirement = {
+				kind = exactVersion;
+				version = 7.6.5;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		2BBA64574F1003EB2181B694 /* CocoaAsyncSocket */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = C4EAF08ACA0E2E127E4E421B /* XCRemoteSwiftPackageReference "CocoaAsyncSocket" */;
+			productName = CocoaAsyncSocket;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = 98F54143AB4E86B28C3AFEE0 /* Project object */;
 }

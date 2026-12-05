@@ -2,8 +2,12 @@
 #import "GXBoardControlClient.h"
 #import "HBUDPClient.h"
 #import "JPEGRenderer.h"
+#import "LocalNetworkPrivacy.h"
 
 @interface CameraViewController () <HBUDPClientDelegate>
+
+@property (nonatomic, strong, nullable) LocalNetworkPrivacy *localNetworkPrivacy;
+
 @end
 @implementation CameraViewController {
     HBUDPClient *_client;
@@ -21,6 +25,14 @@
 }
 - (void)viewDidLoad {
     [super viewDidLoad];
+    
+    //增加判断本地网络权限
+    LocalNetworkPrivacy *privacy = [[LocalNetworkPrivacy alloc] init];
+    self.localNetworkPrivacy = privacy;
+    [privacy checkAccessState:^(__unused BOOL accessConfirmed) {
+        NSLog(@"LocalNetworkPrivacy accessConfirmed %d",accessConfirmed);
+    }];
+    
     self.view.backgroundColor = UIColor.blackColor;
     self.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
     UIImageView *preview = [[UIImageView alloc] init];
