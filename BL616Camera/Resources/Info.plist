@@ -12,7 +12,7 @@
     <key>CFBundleVersion</key><string>1</string>
     <key>LSRequiresIPhoneOS</key><true/>
     <key>UIRequiresFullScreen</key><true/>
-    <key>NSLocalNetworkUsageDescription</key><string>连接 BL616 摄像板，通过 UDP 接收实时画面并发送图传开启、关闭指令。</string>
+    <key>NSLocalNetworkUsageDescription</key><string>连接 BL616 摄像板，接收实时画面并发送图传和摄像板设置指令。</string>
     <key>UILaunchScreen</key><dict/>
     <key>UIApplicationSceneManifest</key><dict>
         <key>UIApplicationSupportsMultipleScenes</key><false/>

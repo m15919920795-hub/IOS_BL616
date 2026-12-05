@@ -1,4 +1,5 @@
 #import "CameraViewController.h"
+#import "GXBoardControlClient.h"
 #import "HBUDPClient.h"
 #import "JPEGRenderer.h"
 
@@ -6,12 +7,15 @@
 @end
 @implementation CameraViewController {
     HBUDPClient *_client;
+    GXBoardControlClient *_boardControlClient;
     JPEGRenderer *_renderer;
     UITextField *_host, *_remotePort, *_localPort;
     UIButton *_connect, *_disconnect, *_start, *_stop;
+    UIButton *_boardControl;
     UIButton *_controlsToggle;
     UIVisualEffectView *_controlsPanel;
     UILabel *_status, *_statistics;
+    UILabel *_boardControlStatus;
     HBClientState _clientState;
     uint64_t _generation;
 }
@@ -127,7 +131,17 @@
     _status = [self label:@"未连接" size:15];
     _status.accessibilityIdentifier = @"connectionStatus";
     _statistics = [self label:@"本地监听：—\nUDP 收包：0 · 字节：0\n有效分片：0 · 完整帧：0" size:13];
-    [stack addArrangedSubview:_status]; [stack addArrangedSubview:_statistics];
+    [stack addArrangedSubview:_status];
+    _boardControl = [self button:@"摄像板控制" action:NULL];
+    _boardControl.accessibilityIdentifier = @"boardControl";
+    _boardControl.menu = [self boardControlMenu];
+    _boardControl.showsMenuAsPrimaryAction = YES;
+    [stack addArrangedSubview:_boardControl];
+    _boardControlStatus = [self label:@"" size:13];
+    _boardControlStatus.accessibilityIdentifier = @"boardControlStatus";
+    _boardControlStatus.hidden = YES;
+    [stack addArrangedSubview:_boardControlStatus];
+    [stack addArrangedSubview:_statistics];
     UILabel *help = [self label:@"先在系统 Wi-Fi 设置中连接摄像板所在网络，并允许本地网络访问。默认 IP 仅适用于板端已开启默认 AP 的情况。UDP 就绪表示本地会话已建立，收到图像后才确认图传。" size:13];
     help.textColor = UIColor.secondaryLabelColor;
     [stack addArrangedSubview:help];
@@ -149,13 +163,19 @@
         [_controlsToggle.heightAnchor constraintEqualToConstant:44]
     ]];
     _client = [[HBUDPClient alloc] init]; _client.delegate = self;
+    _boardControlClient = [[GXBoardControlClient alloc] init];
     [self updateControls:HBClientDisconnected];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(backgrounded:)
         name:UIApplicationDidEnterBackgroundNotification object:nil];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(backgrounded:)
         name:UISceneDidEnterBackgroundNotification object:nil];
 }
-- (void)dealloc { [NSNotificationCenter.defaultCenter removeObserver:self]; _client.delegate = nil; [_client disconnect]; }
+- (void)dealloc {
+    [NSNotificationCenter.defaultCenter removeObserver:self];
+    _client.delegate = nil;
+    [_client disconnect];
+    [_boardControlClient cancel];
+}
 - (UIInterfaceOrientationMask)supportedInterfaceOrientations { return UIInterfaceOrientationMaskLandscape; }
 - (UIInterfaceOrientation)preferredInterfaceOrientationForPresentation { return UIInterfaceOrientationLandscapeRight; }
 - (BOOL)shouldAutorotate { return YES; }
@@ -193,7 +213,7 @@
     configuration.title = title;
     configuration.contentInsets = NSDirectionalEdgeInsetsMake(14, 8, 14, 8);
     button.configuration = configuration;
-    [button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
+    if (action) [button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
     return button;
 }
 - (BOOL)readPort:(UITextField *)field allowZero:(BOOL)zero value:(uint16_t *)value {
@@ -218,7 +238,88 @@
 - (void)startTapped { [_client startVideo]; }
 - (void)stopTapped { [_client stopVideo]; }
 - (void)hideKeyboard { [self.view endEditing:YES]; }
-- (void)backgrounded:(NSNotification *)notification { (void)notification; [_client disconnect]; }
+
+- (UIMenu *)boardControlMenu {
+    __weak CameraViewController *weakSelf = self;
+    UIAction *ssid = [UIAction actionWithTitle:@"修改 Wi-Fi 名称前缀" image:nil identifier:nil
+        handler:^(__unused UIAction *action) { [weakSelf promptForSSIDPrefix]; }];
+    UIAction *zero = [UIAction actionWithTitle:@"方向 0°" image:nil identifier:nil
+        handler:^(__unused UIAction *action) { [weakSelf changeBoardRotation:NO]; }];
+    UIAction *half = [UIAction actionWithTitle:@"方向 180°" image:nil identifier:nil
+        handler:^(__unused UIAction *action) { [weakSelf changeBoardRotation:YES]; }];
+    UIAction *download = [UIAction actionWithTitle:@"进入串口下载模式" image:nil identifier:nil
+        handler:^(__unused UIAction *action) { [weakSelf enterBoardUARTDownload]; }];
+    download.attributes = UIMenuElementAttributesDestructive;
+    return [UIMenu menuWithTitle:@"" children:@[ssid, zero, half, download]];
+}
+
+- (void)promptForSSIDPrefix {
+    UIAlertController *prompt = [UIAlertController alertControllerWithTitle:@"修改 Wi-Fi 名称前缀"
+        message:@"填写 1–25 个 UTF-8 字节。摄像板保留 MAC 后缀，下次正常启动时使用新名称。"
+        preferredStyle:UIAlertControllerStyleAlert];
+    [prompt addTextFieldWithConfigurationHandler:^(UITextField *field) {
+        field.placeholder = @"Car01";
+        field.accessibilityLabel = @"Wi-Fi 名称前缀";
+        field.autocorrectionType = UITextAutocorrectionTypeNo;
+        field.autocapitalizationType = UITextAutocapitalizationTypeNone;
+    }];
+    [prompt addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    __weak CameraViewController *weakSelf = self;
+    __weak UIAlertController *weakPrompt = prompt;
+    [prompt addAction:[UIAlertAction actionWithTitle:@"保存前缀" style:UIAlertActionStyleDefault
+        handler:^(__unused UIAlertAction *action) {
+            [weakSelf saveBoardSSIDPrefix:weakPrompt.textFields.firstObject.text ?: @""];
+        }]];
+    [self presentViewController:prompt animated:YES completion:nil];
+}
+
+- (void)saveBoardSSIDPrefix:(NSString *)prefix {
+    GXBoardControlCompletion completion = [self beginBoardControlWithSuccess:@"Wi-Fi 前缀已保存，下次正常启动生效"];
+    [_boardControlClient setSSIDPrefix:prefix host:_host.text ?: @"" port:GXBoardControlPort completion:completion];
+}
+
+- (void)changeBoardRotation:(BOOL)rotated {
+    NSString *message = rotated ? @"已设置并保存方向 180°" : @"已设置并保存方向 0°";
+    GXBoardControlCompletion completion = [self beginBoardControlWithSuccess:message];
+    [_boardControlClient setRotated180:rotated host:_host.text ?: @"" port:GXBoardControlPort completion:completion];
+}
+
+- (void)enterBoardUARTDownload {
+    GXBoardControlCompletion completion =
+        [self beginBoardControlWithSuccess:@"下载模式指令已发送，请用串口烧录工具确认。"];
+    [_boardControlClient rebootToUARTAtHost:_host.text ?: @"" port:GXBoardControlPort completion:completion];
+}
+
+- (GXBoardControlCompletion)beginBoardControlWithSuccess:(NSString *)message {
+    [self hideKeyboard];
+    _boardControl.enabled = NO;
+    _boardControlStatus.hidden = NO;
+    _boardControlStatus.text = @"正在发送 TCP 控制指令…";
+    __weak CameraViewController *weakSelf = self;
+    return ^(NSString *reply, NSError *error) {
+        CameraViewController *strongSelf = weakSelf;
+        if (!strongSelf) return;
+        strongSelf->_boardControl.enabled = YES;
+        if (error) {
+            strongSelf->_boardControlStatus.text = [@"控制失败 · " stringByAppendingString:error.localizedDescription];
+        } else if ([reply hasSuffix:@"==ERR"]) {
+            strongSelf->_boardControlStatus.text = [@"摄像板返回失败 · " stringByAppendingString:reply];
+        } else {
+            strongSelf->_boardControlStatus.text = reply ? [NSString stringWithFormat:@"%@ · %@", message, reply] : message;
+        }
+    };
+}
+
+- (void)backgrounded:(NSNotification *)notification {
+    (void)notification;
+    [_client disconnect];
+    [_boardControlClient cancel];
+    if (!_boardControl.enabled) {
+        _boardControl.enabled = YES;
+        _boardControlStatus.text = @"控制连接已关闭";
+    }
+}
+
 - (void)updateControls:(HBClientState)state {
     BOOL editable = state == HBClientDisconnected;
     _host.enabled = editable; _remotePort.enabled = editable; _localPort.enabled = editable;
