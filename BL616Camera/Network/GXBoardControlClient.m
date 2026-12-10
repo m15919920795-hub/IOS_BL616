@@ -99,10 +99,13 @@ static NSData *GXControlFrame(uint8_t sequence, GXControlCommand command, NSData
                                                              delegateQueue:dispatch_get_main_queue()];
     [socket setIPv6Enabled:NO];
     NSData *endpointData = [NSData dataWithBytes:&endpoint length:sizeof(endpoint)];
-    // 先绑定本地端口，再限定收发端点。控制端口的回复与图传分别接收。
-    if (![socket bindToPort:localPort error:error] ||
-        ![socket connectToAddress:endpointData error:error] ||
-        ![socket beginReceiving:error]) {
+    // 先绑定本地端口，再限定收发端点。确认底层 UDP 连接完成后才开放操作。
+    NSError *reason = nil;
+    if (![socket bindToPort:localPort error:&reason] ||
+        ![socket connectToAddress:endpointData error:&reason] ||
+        ![socket isConnected] ||
+        ![socket beginReceiving:&reason]) {
+        if (error) *error = reason ?: GXBoardControlError(GXBoardControlDisconnected, @"无法建立 UDP 控制连接。");
         [socket setDelegate:nil];
         [socket close];
         return NO;
