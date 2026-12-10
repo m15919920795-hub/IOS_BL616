@@ -2,48 +2,76 @@
 #import "GXBoardControlClient.h"
 @import CocoaAsyncSocket;
 
-@interface GXBoardControlClientTests : XCTestCase <GCDAsyncSocketDelegate>
+static NSData *GXTestByte(uint8_t value) {
+    return [NSData dataWithBytes:&value length:1];
+}
+
+static NSData *GXTestASCII(NSString *text) {
+    return [text dataUsingEncoding:NSASCIIStringEncoding];
+}
+
+static NSMutableData *GXTestFrame(uint8_t sequence, uint8_t command, NSData *payload) {
+    uint8_t header[] = {0xcc, 0x5a, sequence, command, (uint8_t)(payload.length + 1)};
+    NSMutableData *frame = [NSMutableData dataWithBytes:header length:sizeof(header)];
+    [frame appendData:payload];
+    uint8_t checksum = sequence ^ command ^ header[4];
+    const uint8_t *bytes = payload.bytes;
+    for (NSUInteger index = 0; index < payload.length; index++) {
+        checksum ^= bytes[index];
+    }
+    [frame appendBytes:&checksum length:1];
+    return frame;
+}
+
+@interface GXBoardControlClientTests : XCTestCase <GCDAsyncUdpSocketDelegate>
 @property(nonatomic, strong) GXBoardControlClient *client;
-@property(nonatomic, strong) GCDAsyncSocket *listener;
-@property(nonatomic, strong) GCDAsyncSocket *peer;
+@property(nonatomic, strong) GCDAsyncUdpSocket *server;
 @property(nonatomic, strong) XCTestExpectation *received;
-@property(nonatomic, copy) NSString *expectedRequest;
-@property(nonatomic, copy) NSArray<NSString *> *replyParts;
+@property(nonatomic, strong) NSData *expectedPayload;
+@property(nonatomic, strong) NSData *responsePayload;
+@property(nonatomic) uint16_t clientPort;
+@property(nonatomic) uint8_t expectedCommand;
+@property(nonatomic) uint8_t sequence;
+@property(nonatomic) NSUInteger receivedCopies;
+@property(nonatomic) BOOL sendBadReplies;
 @end
 
 @implementation GXBoardControlClientTests
 - (void)setUp {
     [super setUp];
     self.client = [[GXBoardControlClient alloc] init];
-    self.listener = [[GCDAsyncSocket alloc] initWithDelegate:self delegateQueue:dispatch_get_main_queue()];
+    self.server = [[GCDAsyncUdpSocket alloc] initWithDelegate:self delegateQueue:dispatch_get_main_queue()];
+    [self.server setIPv6Enabled:NO];
     NSError *error = nil;
-    XCTAssertTrue([self.listener acceptOnInterface:@"127.0.0.1" port:0 error:&error], @"%@", error);
+    XCTAssertTrue([self.server bindToPort:0 interface:@"127.0.0.1" error:&error], @"%@", error);
+    XCTAssertTrue([self.server beginReceiving:&error], @"%@", error);
 }
 
 - (void)tearDown {
     [self.client cancel];
-    self.peer.delegate = nil;
-    [self.peer disconnect];
-    self.listener.delegate = nil;
-    [self.listener disconnect];
+    self.server.delegate = nil;
+    [self.server close];
     [super tearDown];
 }
 
-- (void)expectRequest:(NSString *)request withReplyParts:(NSArray<NSString *> *)parts {
-    self.received = [self expectationWithDescription:@"摄像板收到完整指令"];
-    self.expectedRequest = request;
-    self.replyParts = parts;
+- (void)expectCommand:(uint8_t)command payload:(NSData *)payload response:(NSData *)response {
+    self.received = [self expectationWithDescription:@"同一端口发出三份相同的查询或设置指令"];
+    self.received.expectedFulfillmentCount = 3;
+    self.received.assertForOverFulfill = YES;
+    self.receivedCopies = 0;
+    self.expectedCommand = command;
+    self.expectedPayload = payload;
+    self.responsePayload = response;
 }
 
-- (void)testSSIDPrefixWithUTF8AndSplitReply {
-    NSString *prefix = @"车车车车车车车车A";
-    [self expectRequest:[NSString stringWithFormat:@"GX_C_Ssid==%@\n", prefix]
-         withReplyParts:@[@"GX_A_Ssid==", @"OK\r", @"\n"]];
-    XCTestExpectation *reply = [self expectationWithDescription:@"收到 SSID OK"];
-    [self.client setSSIDPrefix:prefix host:@"127.0.0.1" port:self.listener.localPort
-                   completion:^(NSString *line, NSError *error) {
+- (void)testSSIDPrefixSendsLiteralUTF8 {
+    NSString *prefix = @"车车车车车车车车A-";
+    [self expectCommand:0x02 payload:[prefix dataUsingEncoding:NSUTF8StringEncoding] response:GXTestByte(0)];
+    XCTestExpectation *reply = [self expectationWithDescription:@"收到保存成功回复"];
+    [self.client setSSIDPrefix:prefix host:@"127.0.0.1" port:self.server.localPort
+                   completion:^(NSString *value, NSError *error) {
         XCTAssertNil(error);
-        XCTAssertEqualObjects(line, @"GX_A_Ssid==OK");
+        XCTAssertNil(value);
         [reply fulfill];
     }];
     [self waitForExpectations:@[self.received, reply] timeout:4];
@@ -54,9 +82,9 @@
     NSString *nullChar = [NSString stringWithCharacters:&zero length:1];
     for (NSString *prefix in @[@"", @"车车车车车车车车车", @"Car\n01", @"Car\r01", nullChar]) {
         __block BOOL called = NO;
-        [self.client setSSIDPrefix:prefix host:@"127.0.0.1" port:self.listener.localPort
-                       completion:^(NSString *line, NSError *error) {
-            XCTAssertNil(line);
+        [self.client setSSIDPrefix:prefix host:@"127.0.0.1" port:self.server.localPort
+                       completion:^(NSString *value, NSError *error) {
+            XCTAssertNil(value);
             XCTAssertNotNil(error);
             called = YES;
         }];
@@ -66,73 +94,140 @@
 
 - (void)testRotate180AndThenRestoreZero {
     for (NSNumber *rotated in @[@YES, @NO]) {
-        NSString *angle = rotated.boolValue ? @"180" : @"0";
-        [self expectRequest:[NSString stringWithFormat:@"GX_C_Rotate==%@\n", angle]
-             withReplyParts:@[@"GX_A_Rotate==OK\n"]];
-        XCTestExpectation *reply = [self expectationWithDescription:@"收到方向设置 OK"];
-        [self.client setRotated180:rotated.boolValue host:@"127.0.0.1" port:self.listener.localPort
-                       completion:^(NSString *line, NSError *error) {
+        [self expectCommand:0x01 payload:GXTestByte(rotated.boolValue ? 1 : 0) response:GXTestByte(0)];
+        XCTestExpectation *reply = [self expectationWithDescription:@"收到方向设置回复"];
+        [self.client setRotated180:rotated.boolValue host:@"127.0.0.1" port:self.server.localPort
+                       completion:^(NSString *value, NSError *error) {
             XCTAssertNil(error);
-            XCTAssertEqualObjects(line, @"GX_A_Rotate==OK");
+            XCTAssertNil(value);
             [reply fulfill];
         }];
         [self waitForExpectations:@[self.received, reply] timeout:4];
     }
 }
 
-- (void)testDeliversBoardERR {
-    [self expectRequest:@"GX_C_Rotate==180\n" withReplyParts:@[@"GX_A_Rotate==ERR\n"]];
-    XCTestExpectation *reply = [self expectationWithDescription:@"收到设备 ERR"];
-    [self.client setRotated180:YES host:@"127.0.0.1" port:self.listener.localPort
-                   completion:^(NSString *line, NSError *error) {
-        XCTAssertNil(error);
-        XCTAssertEqualObjects(line, @"GX_A_Rotate==ERR");
-        [reply fulfill];
-    }];
-    [self waitForExpectations:@[self.received, reply] timeout:4];
-}
-
-- (void)testRejectsReplyForDifferentCommand {
-    [self expectRequest:@"GX_C_Rotate==0\n" withReplyParts:@[@"GX_A_Ssid==OK\n"]];
-    XCTestExpectation *reply = [self expectationWithDescription:@"拒绝不匹配的回复"];
-    [self.client setRotated180:NO host:@"127.0.0.1" port:self.listener.localPort
-                   completion:^(NSString *line, NSError *error) {
-        XCTAssertNil(line);
+- (void)testDeliversBoardRejection {
+    [self expectCommand:0x01 payload:GXTestByte(1) response:GXTestByte(1)];
+    XCTestExpectation *reply = [self expectationWithDescription:@"收到设置失败回复"];
+    [self.client setRotated180:YES host:@"127.0.0.1" port:self.server.localPort
+                   completion:^(NSString *value, NSError *error) {
+        XCTAssertNil(value);
         XCTAssertNotNil(error);
         [reply fulfill];
     }];
     [self waitForExpectations:@[self.received, reply] timeout:4];
 }
 
-- (void)testRebootFinishesWithoutDeviceReply {
-    [self expectRequest:@"GX_C_RebootUart\n" withReplyParts:@[]];
+- (void)testQueriesBothRotations {
+    for (NSNumber *rotated in @[@NO, @YES]) {
+        [self expectCommand:0x00 payload:GXTestByte(1) response:GXTestByte(rotated.boolValue ? 1 : 0)];
+        XCTestExpectation *reply = [self expectationWithDescription:@"收到当前方向"];
+        [self.client queryRotationAtHost:@"127.0.0.1" port:self.server.localPort
+                              completion:^(NSString *value, NSError *error) {
+            XCTAssertNil(error);
+            XCTAssertEqualObjects(value, (rotated.boolValue ? @"180°" : @"0°"));
+            [reply fulfill];
+        }];
+        [self waitForExpectations:@[self.received, reply] timeout:4];
+    }
+}
+
+- (void)testQueriesBuildDateAndIgnoresUnmatchedReplies {
+    NSString *date = @"May  8 2019 15:08:06";
+    self.sendBadReplies = YES;
+    [self expectCommand:0x30 payload:GXTestByte(1) response:GXTestASCII(date)];
+    XCTestExpectation *reply = [self expectationWithDescription:@"收到编译时间并保留日期中的空格"];
+    [self.client queryBuildDateAtHost:@"127.0.0.1" port:self.server.localPort
+                           completion:^(NSString *value, NSError *error) {
+        XCTAssertNil(error);
+        XCTAssertEqualObjects(value, date);
+        [reply fulfill];
+    }];
+    [self waitForExpectations:@[self.received, reply] timeout:4];
+}
+
+- (void)testQueriesClientFlagsOfDifferentLengths {
+    self.sendBadReplies = YES;
+    for (NSString *flag in @[@"GX_W3200-V1.0_WL-V0.3.2", @"GX_W3200-V1.0_WL-V0.3.10"]) {
+        [self expectCommand:0x32 payload:GXTestByte(1) response:GXTestASCII(flag)];
+        XCTestExpectation *reply = [self expectationWithDescription:@"完整显示客户标志"];
+        [self.client queryClientFlagAtHost:@"127.0.0.1" port:self.server.localPort
+                                completion:^(NSString *value, NSError *error) {
+            XCTAssertNil(error);
+            XCTAssertEqualObjects(value, flag);
+            [reply fulfill];
+        }];
+        [self waitForExpectations:@[self.received, reply] timeout:4];
+    }
+}
+
+- (void)testQueryTimesOutWithoutAReply {
+    [self expectCommand:0x00 payload:GXTestByte(1) response:nil];
+    XCTestExpectation *timedOut = [self expectationWithDescription:@"没有匹配回包时超时"];
+    [self.client queryRotationAtHost:@"127.0.0.1" port:self.server.localPort
+                          completion:^(NSString *value, NSError *error) {
+        XCTAssertNil(value);
+        XCTAssertEqualObjects(error.localizedDescription, @"等待摄像板回复超时。");
+        [timedOut fulfill];
+    }];
+    [self waitForExpectations:@[self.received, timedOut] timeout:8];
+}
+
+- (void)testRebootSendsOneTextDatagramAndCompletesWithoutReply {
+    self.received = [self expectationWithDescription:@"收到带 LF 的下载模式指令"];
+    self.received.assertForOverFulfill = YES;
     XCTestExpectation *sent = [self expectationWithDescription:@"下载模式指令已发出"];
-    [self.client rebootToUARTAtHost:@"127.0.0.1" port:self.listener.localPort
-                        completion:^(NSString *line, NSError *error) {
-        XCTAssertNil(line);
+    [self.client rebootToUARTAtHost:@"127.0.0.1" port:self.server.localPort
+                        completion:^(NSString *value, NSError *error) {
+        XCTAssertNil(value);
         XCTAssertNil(error);
         [sent fulfill];
     }];
     [self waitForExpectations:@[self.received, sent] timeout:4];
 }
 
-- (void)socket:(GCDAsyncSocket *)listener didAcceptNewSocket:(GCDAsyncSocket *)peer {
-    (void)listener;
-    self.peer = peer;
-    peer.delegate = self;
-    [peer readDataToData:GCDAsyncSocket.LFData withTimeout:2 maxLength:38 tag:0];
-}
-
-- (void)socket:(GCDAsyncSocket *)peer didReadData:(NSData *)data withTag:(long)tag {
-    (void)tag;
-    XCTAssertEqualObjects(data, [self.expectedRequest dataUsingEncoding:NSUTF8StringEncoding]);
-    [self.received fulfill];
-    for (NSUInteger index = 0; index < self.replyParts.count; index++) {
-        NSData *part = [self.replyParts[index] dataUsingEncoding:NSUTF8StringEncoding];
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)index * 40 * NSEC_PER_MSEC),
-                       dispatch_get_main_queue(), ^{
-            [peer writeData:part withTimeout:2 tag:0];
-        });
+- (void)udpSocket:(GCDAsyncUdpSocket *)socket didReceiveData:(NSData *)data
+      fromAddress:(NSData *)address withFilterContext:(id)filterContext {
+    (void)filterContext;
+    if (!self.expectedPayload) {
+        XCTAssertEqualObjects(data, GXTestASCII(@"GX_C_RebootUart\n"));
+        [self.received fulfill];
+        return;
     }
+    if (data.length < 6) {
+        XCTFail(@"指令长度错误");
+        return;
+    }
+
+    const uint8_t *bytes = data.bytes;
+    uint16_t port = [GCDAsyncUdpSocket portFromAddress:address];
+    if (self.receivedCopies == 0) {
+        self.sequence = bytes[2];
+        self.clientPort = port;
+    }
+    XCTAssertEqual(port, self.clientPort);
+    XCTAssertEqualObjects(data, GXTestFrame(self.sequence, self.expectedCommand, self.expectedPayload));
+    self.receivedCopies++;
+    [self.received fulfill];
+    if (self.receivedCopies != 3 || !self.responsePayload) return;
+
+    if (self.sendBadReplies) {
+        NSMutableData *wrong = [self.responsePayload mutableCopy];
+        ((uint8_t *)wrong.mutableBytes)[0] ^= 1;
+        NSData *wrongType = GXTestFrame(self.sequence, 0x05, wrong);
+        [socket sendData:wrongType toAddress:address withTimeout:1 tag:0];
+        NSData *wrongSequence = GXTestFrame(self.sequence ^ 1, self.expectedCommand, wrong);
+        [socket sendData:wrongSequence toAddress:address withTimeout:1 tag:0];
+        NSMutableData *wrongChecksum = GXTestFrame(self.sequence, self.expectedCommand, wrong);
+        ((uint8_t *)wrongChecksum.mutableBytes)[wrongChecksum.length - 1] ^= 1;
+        [socket sendData:wrongChecksum toAddress:address withTimeout:1 tag:0];
+        NSMutableData *wrongLength = GXTestFrame(self.sequence, self.expectedCommand, wrong);
+        ((uint8_t *)wrongLength.mutableBytes)[4] ^= 1;
+        ((uint8_t *)wrongLength.mutableBytes)[wrongLength.length - 1] ^= 1;
+        [socket sendData:wrongLength toAddress:address withTimeout:1 tag:0];
+    }
+
+    NSData *reply = GXTestFrame(self.sequence, self.expectedCommand, self.responsePayload);
+    [socket sendData:reply toAddress:address withTimeout:1 tag:0];
 }
 @end

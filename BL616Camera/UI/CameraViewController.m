@@ -259,18 +259,26 @@
         handler:^(__unused UIAction *action) { [weakSelf changeBoardRotation:NO]; }];
     UIAction *half = [UIAction actionWithTitle:@"方向 180°" image:nil identifier:nil
         handler:^(__unused UIAction *action) { [weakSelf changeBoardRotation:YES]; }];
+    UIAction *queryDirection = [UIAction actionWithTitle:@"查询图像方向" image:nil identifier:nil
+        handler:^(__unused UIAction *action) { [weakSelf queryBoardRotation]; }];
+    UIAction *buildDate = [UIAction actionWithTitle:@"查询编译时间" image:nil identifier:nil
+        handler:^(__unused UIAction *action) { [weakSelf queryBoardBuildDate]; }];
+    UIAction *clientFlag = [UIAction actionWithTitle:@"查询客户标志" image:nil identifier:nil
+        handler:^(__unused UIAction *action) { [weakSelf queryBoardClientFlag]; }];
+    UIMenu *queries = [UIMenu menuWithTitle:@"查询" image:nil identifier:nil
+        options:UIMenuOptionsDisplayInline children:@[queryDirection, buildDate, clientFlag]];
     UIAction *download = [UIAction actionWithTitle:@"进入串口下载模式" image:nil identifier:nil
         handler:^(__unused UIAction *action) { [weakSelf enterBoardUARTDownload]; }];
     download.attributes = UIMenuElementAttributesDestructive;
-    return [UIMenu menuWithTitle:@"" children:@[ssid, zero, half, download]];
+    return [UIMenu menuWithTitle:@"" children:@[ssid, zero, half, queries, download]];
 }
 
 - (void)promptForSSIDPrefix {
     UIAlertController *prompt = [UIAlertController alertControllerWithTitle:@"修改 Wi-Fi 名称前缀"
-        message:@"填写 1–25 个 UTF-8 字节。摄像板保留 MAC 后缀，下次正常启动时使用新名称。"
+        message:@"填写 1–26 个 UTF-8 字节，所需分隔符请一并输入。摄像板拼接 MAC 后缀，下次正常启动时生效。"
         preferredStyle:UIAlertControllerStyleAlert];
     [prompt addTextFieldWithConfigurationHandler:^(UITextField *field) {
-        field.placeholder = @"Car01";
+        field.placeholder = @"GX-WiFi-";
         field.accessibilityLabel = @"Wi-Fi 名称前缀";
         field.autocorrectionType = UITextAutocorrectionTypeNo;
         field.autocapitalizationType = UITextAutocapitalizationTypeNone;
@@ -296,6 +304,21 @@
     [_boardControlClient setRotated180:rotated host:_host.text ?: @"" port:GXBoardControlPort completion:completion];
 }
 
+- (void)queryBoardRotation {
+    GXBoardControlCompletion completion = [self beginBoardControlWithSuccess:@"当前图像方向"];
+    [_boardControlClient queryRotationAtHost:_host.text ?: @"" port:GXBoardControlPort completion:completion];
+}
+
+- (void)queryBoardBuildDate {
+    GXBoardControlCompletion completion = [self beginBoardControlWithSuccess:@"固件编译时间"];
+    [_boardControlClient queryBuildDateAtHost:_host.text ?: @"" port:GXBoardControlPort completion:completion];
+}
+
+- (void)queryBoardClientFlag {
+    GXBoardControlCompletion completion = [self beginBoardControlWithSuccess:@"客户标志"];
+    [_boardControlClient queryClientFlagAtHost:_host.text ?: @"" port:GXBoardControlPort completion:completion];
+}
+
 - (void)enterBoardUARTDownload {
     GXBoardControlCompletion completion =
         [self beginBoardControlWithSuccess:@"下载模式指令已发送，请用串口烧录工具确认。"];
@@ -306,18 +329,16 @@
     [self hideKeyboard];
     _boardControl.enabled = NO;
     _boardControlStatus.hidden = NO;
-    _boardControlStatus.text = @"正在发送 TCP 控制指令…";
+    _boardControlStatus.text = @"正在发送 UDP 控制指令…";
     __weak CameraViewController *weakSelf = self;
-    return ^(NSString *reply, NSError *error) {
+    return ^(NSString *value, NSError *error) {
         CameraViewController *strongSelf = weakSelf;
         if (!strongSelf) return;
         strongSelf->_boardControl.enabled = YES;
         if (error) {
             strongSelf->_boardControlStatus.text = [@"控制失败 · " stringByAppendingString:error.localizedDescription];
-        } else if ([reply hasSuffix:@"==ERR"]) {
-            strongSelf->_boardControlStatus.text = [@"摄像板返回失败 · " stringByAppendingString:reply];
         } else {
-            strongSelf->_boardControlStatus.text = reply ? [NSString stringWithFormat:@"%@ · %@", message, reply] : message;
+            strongSelf->_boardControlStatus.text = value ? [NSString stringWithFormat:@"%@ · %@", message, value] : message;
         }
     };
 }
@@ -328,7 +349,7 @@
     [_boardControlClient cancel];
     if (!_boardControl.enabled) {
         _boardControl.enabled = YES;
-        _boardControlStatus.text = @"控制连接已关闭";
+        _boardControlStatus.text = @"控制操作已取消";
     }
 }
 
