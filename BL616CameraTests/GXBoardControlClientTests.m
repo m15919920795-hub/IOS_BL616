@@ -193,6 +193,20 @@ static UIView *GXTestView(UIView *root, NSString *identifier) {
     [self waitForExpectations:@[self.received, sent] timeout:4];
 }
 
+- (void)expectClient:(GXBoardControlClient *)client toBindPort:(uint16_t)port {
+    uint16_t serverPort = self.server.localPort;
+    // CocoaAsyncSocket 由 dispatch source 的取消回调释放描述符。
+    NSPredicate *bound = [NSPredicate predicateWithBlock:^BOOL(id object, NSDictionary *bindings) {
+        (void)bindings;
+        GXBoardControlClient *candidate = object;
+        return candidate.isConnected ||
+            [candidate connectToHost:@"127.0.0.1" remotePort:serverPort localPort:port error:NULL];
+    }];
+    XCTNSPredicateExpectation *ready = [[XCTNSPredicateExpectation alloc] initWithPredicate:bound object:client];
+    [self waitForExpectations:@[ready] timeout:3];
+    XCTAssertEqual(client.localPort, port);
+}
+
 - (void)testConnectionUsesConfiguredPortAndReleasesItOnDisconnect {
     uint16_t port = self.client.localPort;
     XCTAssertNotEqual(port, 0);
@@ -200,10 +214,8 @@ static UIView *GXTestView(UIView *root, NSString *identifier) {
     XCTAssertFalse(self.client.isConnected);
     XCTAssertEqual(self.client.localPort, 0);
 
-    NSError *error = nil;
-    XCTAssertTrue([self.client connectToHost:@"127.0.0.1" remotePort:self.server.localPort localPort:port error:&error],
-                  @"%@", error);
-    XCTAssertEqual(self.client.localPort, port);
+    [self expectClient:self.client toBindPort:port];
+    if (!self.client.isConnected) return;
 
     uint8_t previousSequence = 0;
     for (NSUInteger index = 0; index < 2; index++) {
@@ -222,10 +234,9 @@ static UIView *GXTestView(UIView *root, NSString *identifier) {
     }
 
     [self.client disconnect];
-    GCDAsyncUdpSocket *probe = [[GCDAsyncUdpSocket alloc] initWithDelegate:nil delegateQueue:dispatch_get_main_queue()];
-    [probe setIPv6Enabled:NO];
-    XCTAssertTrue([probe bindToPort:port error:&error], @"%@", error);
-    [probe close];
+    GXBoardControlClient *probe = [[GXBoardControlClient alloc] init];
+    [self expectClient:probe toBindPort:port];
+    [probe disconnect];
 
     __block BOOL called = NO;
     [self.client queryRotationWithCompletion:^(NSString *value, NSError *replyError) {
@@ -237,6 +248,14 @@ static UIView *GXTestView(UIView *root, NSString *identifier) {
 }
 
 - (void)testControlPageUsesInlinePrefixAndIndependentSessionWithReplyLog {
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    NSDictionary *saved = defaults.dictionaryRepresentation;
+    [self addTeardownBlock:^{
+        for (NSString *key in @[@"boardControlHost", @"boardControlRemotePort", @"boardControlLocalPort"]) {
+            if (saved[key]) [defaults setObject:saved[key] forKey:key];
+            else [defaults removeObjectForKey:key];
+        }
+    }];
     GXBoardControlViewController *page =
         [[GXBoardControlViewController alloc] initWithHost:@"127.0.0.1" port:self.server.localPort];
     [page loadViewIfNeeded];
