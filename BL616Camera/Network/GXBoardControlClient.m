@@ -5,6 +5,7 @@
 #import <string.h>
 
 const uint16_t GXBoardControlPort = 7080;
+NSErrorDomain const GXBoardControlErrorDomain = @"com.guanxukeji.bl616.board-control";
 static const NSUInteger GXSSIDPrefixMaxBytes = 26;
 static const NSUInteger GXControlMaxFrameBytes = 64;
 static const NSUInteger GXControlFrameOverhead = 6;
@@ -23,17 +24,8 @@ typedef NS_ENUM(NSUInteger, GXControlCommand) {
     GXControlRebootUART = 0x100,
 };
 
-typedef NS_ENUM(NSInteger, GXBoardControlErrorCode) {
-    GXBoardControlInvalidPrefix = 1,
-    GXBoardControlInvalidAddress,
-    GXBoardControlBusy,
-    GXBoardControlRejected,
-    GXBoardControlTimeout,
-    GXBoardControlDisconnected,
-};
-
 static NSError *GXBoardControlError(GXBoardControlErrorCode code, NSString *description) {
-    return [NSError errorWithDomain:@"com.guanxukeji.bl616.board-control"
+    return [NSError errorWithDomain:GXBoardControlErrorDomain
                                code:code
                            userInfo:@{NSLocalizedDescriptionKey: description}];
 }

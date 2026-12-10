@@ -23,6 +23,7 @@
 		DD0F733C415D20C38A516783 /* HBUDPClient.m in Sources */ = {isa = PBXBuildFile; fileRef = A385D44DED23C0AC0C0F2764 /* HBUDPClient.m */; };
 		EBC817544F652A466DB00DE6 /* AppDelegate.m in Sources */ = {isa = PBXBuildFile; fileRef = F7DA919FC671ED3448CAC0DC /* AppDelegate.m */; };
 		F82D24BB7E499E8A0BF0AB24 /* System/Library/Frameworks/UIKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = B4B5BABF2DDB455E44208CA4 /* System/Library/Frameworks/UIKit.framework */; };
+		FA54DB3132EDC98561182AD3 /* GXBoardControlViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = EBCD355FFF2DA1AAC978CE17 /* GXBoardControlViewController.m */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -61,6 +62,8 @@
 		F5A0707D8E20611475685A74 /* SceneDelegate.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = SceneDelegate.h; sourceTree = "<group>"; };
 		F5B53CB60C85D3A708832158 /* GXBoardControlClientTests.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = GXBoardControlClientTests.m; sourceTree = "<group>"; };
 		F7DA919FC671ED3448CAC0DC /* AppDelegate.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = AppDelegate.m; sourceTree = "<group>"; };
+		BD80A600F9095768E5543FD4 /* GXBoardControlViewController.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = GXBoardControlViewController.h; sourceTree = "<group>"; };
+		EBCD355FFF2DA1AAC978CE17 /* GXBoardControlViewController.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = GXBoardControlViewController.m; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -163,6 +166,8 @@
 			children = (
 				AE5634A8A20AAC9BD95B2933 /* CameraViewController.h */,
 				569AFAA9464FA68DF6A7AABD /* CameraViewController.m */,
+				BD80A600F9095768E5543FD4 /* GXBoardControlViewController.h */,
+				EBCD355FFF2DA1AAC978CE17 /* GXBoardControlViewController.m */,
 			);
 			path = UI;
 			sourceTree = "<group>";
@@ -319,6 +324,7 @@
 				47086563011B1AF7C56DF86B /* GXBoardControlClient.m in Sources */,
 				DD0F733C415D20C38A516783 /* HBUDPClient.m in Sources */,
 				4E4F38A8910124D7A2A056ED /* CameraViewController.m in Sources */,
+				FA54DB3132EDC98561182AD3 /* GXBoardControlViewController.m in Sources */,
 				10B88D15C01B5C841E501C1D /* JPEGRenderer.m in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

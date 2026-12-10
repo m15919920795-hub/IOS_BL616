@@ -1,5 +1,6 @@
 #import <XCTest/XCTest.h>
 #import "GXBoardControlClient.h"
+#import "GXBoardControlViewController.h"
 @import CocoaAsyncSocket;
 
 static NSData *GXTestByte(uint8_t value) {
@@ -21,6 +22,15 @@ static NSMutableData *GXTestFrame(uint8_t sequence, uint8_t command, NSData *pay
     }
     [frame appendBytes:&checksum length:1];
     return frame;
+}
+
+static UIView *GXTestView(UIView *root, NSString *identifier) {
+    if ([root.accessibilityIdentifier isEqualToString:identifier]) return root;
+    for (UIView *child in root.subviews) {
+        UIView *match = GXTestView(child, identifier);
+        if (match) return match;
+    }
+    return nil;
 }
 
 @interface GXBoardControlClientTests : XCTestCase <GCDAsyncUdpSocketDelegate>
@@ -184,6 +194,51 @@ static NSMutableData *GXTestFrame(uint8_t sequence, uint8_t command, NSData *pay
         [sent fulfill];
     }];
     [self waitForExpectations:@[self.received, sent] timeout:4];
+}
+
+- (void)testControlPageHasSeparateResultsAndLogsConfirmedReplies {
+    GXBoardControlViewController *page =
+        [[GXBoardControlViewController alloc] initWithHost:@"127.0.0.1" port:self.server.localPort];
+    [page loadViewIfNeeded];
+
+    for (NSString *identifier in @[@"boardSSID", @"boardSetZero", @"boardSetHalf", @"boardQueryRotation",
+                                   @"boardQueryBuildDate", @"boardQueryClientFlag", @"boardReboot"]) {
+        XCTAssertTrue([GXTestView(page.view, identifier) isKindOfClass:UIButton.class]);
+        UILabel *result = (UILabel *)GXTestView(page.view, [identifier stringByAppendingString:@"Result"]);
+        XCTAssertEqualObjects(result.text, @"");
+    }
+    UITextView *log = (UITextView *)GXTestView(page.view, @"boardReplyLog");
+    XCTAssertEqualObjects(log.text, @"");
+
+    [self expectCommand:0x00 payload:GXTestByte(1) response:GXTestByte(0)];
+    UILabel *direction = (UILabel *)GXTestView(page.view, @"boardQueryRotationResult");
+    XCTestExpectation *directionShown = [[XCTNSPredicateExpectation alloc]
+        initWithPredicate:[NSPredicate predicateWithFormat:@"text == %@", @"0°"] object:direction];
+    [(UIButton *)GXTestView(page.view, @"boardQueryRotation") sendActionsForControlEvents:UIControlEventTouchUpInside];
+    [self waitForExpectations:@[self.received, directionShown] timeout:4];
+    XCTAssertEqualObjects(log.text, @"当前图像方向 0°");
+
+    NSString *flag = @"GX_W3200-V1.0_WL-V0.3.2";
+    [self expectCommand:0x32 payload:GXTestByte(1) response:GXTestASCII(flag)];
+    UILabel *flagResult = (UILabel *)GXTestView(page.view, @"boardQueryClientFlagResult");
+    XCTestExpectation *flagShown = [[XCTNSPredicateExpectation alloc]
+        initWithPredicate:[NSPredicate predicateWithFormat:@"text == %@", flag] object:flagResult];
+    [(UIButton *)GXTestView(page.view, @"boardQueryClientFlag") sendActionsForControlEvents:UIControlEventTouchUpInside];
+    [self waitForExpectations:@[self.received, flagShown] timeout:4];
+
+    XCTAssertEqualObjects(direction.text, @"0°");
+    XCTAssertEqualObjects(((UILabel *)GXTestView(page.view, @"boardQueryBuildDateResult")).text, @"");
+    NSString *expectedLog = [@"当前图像方向 0°\n客户标志 " stringByAppendingString:flag];
+    XCTAssertEqualObjects(log.text, expectedLog);
+
+    self.expectedPayload = nil;
+    self.received = [self expectationWithDescription:@"下载模式指令已发出"];
+    UILabel *reboot = (UILabel *)GXTestView(page.view, @"boardRebootResult");
+    XCTestExpectation *rebootShown = [[XCTNSPredicateExpectation alloc]
+        initWithPredicate:[NSPredicate predicateWithFormat:@"text == %@", @"指令已发送"] object:reboot];
+    [(UIButton *)GXTestView(page.view, @"boardReboot") sendActionsForControlEvents:UIControlEventTouchUpInside];
+    [self waitForExpectations:@[self.received, rebootShown] timeout:4];
+    XCTAssertEqualObjects(log.text, expectedLog);
 }
 
 - (void)udpSocket:(GCDAsyncUdpSocket *)socket didReceiveData:(NSData *)data
