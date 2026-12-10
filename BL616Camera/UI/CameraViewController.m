@@ -161,7 +161,7 @@
     [NSNotificationCenter.defaultCenter removeObserver:self];
     _client.delegate = nil;
     [_client disconnect];
-    [_boardControlPage cancelPendingCommand];
+    [_boardControlPage disconnectControl];
 }
 - (UIInterfaceOrientationMask)supportedInterfaceOrientations { return UIInterfaceOrientationMaskLandscape; }
 - (UIInterfaceOrientation)preferredInterfaceOrientationForPresentation { return UIInterfaceOrientationLandscapeRight; }
@@ -243,7 +243,7 @@
 - (void)openBoardControl {
     if (self.presentedViewController) return;
     NSString *host = [(_host.text ?: @"") stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-    if (![_boardControlPage.host isEqualToString:host]) {
+    if (!_boardControlPage) {
         _boardControlPage = [[GXBoardControlViewController alloc] initWithHost:host port:GXBoardControlPort];
     }
     [self setControlsVisible:NO];
@@ -253,7 +253,7 @@
 - (void)backgrounded:(NSNotification *)notification {
     (void)notification;
     [_client disconnect];
-    [_boardControlPage cancelPendingCommand];
+    [_boardControlPage disconnectControl];
 }
 
 - (void)updateControls:(HBClientState)state {

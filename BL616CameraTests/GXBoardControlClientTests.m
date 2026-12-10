@@ -55,10 +55,12 @@ static UIView *GXTestView(UIView *root, NSString *identifier) {
     NSError *error = nil;
     XCTAssertTrue([self.server bindToPort:0 interface:@"127.0.0.1" error:&error], @"%@", error);
     XCTAssertTrue([self.server beginReceiving:&error], @"%@", error);
+    XCTAssertTrue([self.client connectToHost:@"127.0.0.1" remotePort:self.server.localPort localPort:0 error:&error],
+                  @"%@", error);
 }
 
 - (void)tearDown {
-    [self.client cancel];
+    [self.client disconnect];
     self.server.delegate = nil;
     [self.server close];
     [super tearDown];
@@ -78,7 +80,7 @@ static UIView *GXTestView(UIView *root, NSString *identifier) {
     NSString *prefix = @"车车车车车车车车A-";
     [self expectCommand:0x02 payload:[prefix dataUsingEncoding:NSUTF8StringEncoding] response:GXTestByte(0)];
     XCTestExpectation *reply = [self expectationWithDescription:@"收到保存成功回复"];
-    [self.client setSSIDPrefix:prefix host:@"127.0.0.1" port:self.server.localPort
+    [self.client setSSIDPrefix:prefix
                    completion:^(NSString *value, NSError *error) {
         XCTAssertNil(error);
         XCTAssertNil(value);
@@ -92,7 +94,7 @@ static UIView *GXTestView(UIView *root, NSString *identifier) {
     NSString *nullChar = [NSString stringWithCharacters:&zero length:1];
     for (NSString *prefix in @[@"", @"车车车车车车车车车", @"Car\n01", @"Car\r01", nullChar]) {
         __block BOOL called = NO;
-        [self.client setSSIDPrefix:prefix host:@"127.0.0.1" port:self.server.localPort
+        [self.client setSSIDPrefix:prefix
                        completion:^(NSString *value, NSError *error) {
             XCTAssertNil(value);
             XCTAssertNotNil(error);
@@ -106,7 +108,7 @@ static UIView *GXTestView(UIView *root, NSString *identifier) {
     for (NSNumber *rotated in @[@YES, @NO]) {
         [self expectCommand:0x01 payload:GXTestByte(rotated.boolValue ? 1 : 0) response:GXTestByte(0)];
         XCTestExpectation *reply = [self expectationWithDescription:@"收到方向设置回复"];
-        [self.client setRotated180:rotated.boolValue host:@"127.0.0.1" port:self.server.localPort
+        [self.client setRotated180:rotated.boolValue
                        completion:^(NSString *value, NSError *error) {
             XCTAssertNil(error);
             XCTAssertNil(value);
@@ -119,7 +121,7 @@ static UIView *GXTestView(UIView *root, NSString *identifier) {
 - (void)testDeliversBoardRejection {
     [self expectCommand:0x01 payload:GXTestByte(1) response:GXTestByte(1)];
     XCTestExpectation *reply = [self expectationWithDescription:@"收到设置失败回复"];
-    [self.client setRotated180:YES host:@"127.0.0.1" port:self.server.localPort
+    [self.client setRotated180:YES
                    completion:^(NSString *value, NSError *error) {
         XCTAssertNil(value);
         XCTAssertNotNil(error);
@@ -132,8 +134,7 @@ static UIView *GXTestView(UIView *root, NSString *identifier) {
     for (NSNumber *rotated in @[@NO, @YES]) {
         [self expectCommand:0x00 payload:GXTestByte(1) response:GXTestByte(rotated.boolValue ? 1 : 0)];
         XCTestExpectation *reply = [self expectationWithDescription:@"收到当前方向"];
-        [self.client queryRotationAtHost:@"127.0.0.1" port:self.server.localPort
-                              completion:^(NSString *value, NSError *error) {
+        [self.client queryRotationWithCompletion:^(NSString *value, NSError *error) {
             XCTAssertNil(error);
             XCTAssertEqualObjects(value, (rotated.boolValue ? @"180°" : @"0°"));
             [reply fulfill];
@@ -147,8 +148,7 @@ static UIView *GXTestView(UIView *root, NSString *identifier) {
     self.sendBadReplies = YES;
     [self expectCommand:0x30 payload:GXTestByte(1) response:GXTestASCII(date)];
     XCTestExpectation *reply = [self expectationWithDescription:@"收到编译时间并保留日期中的空格"];
-    [self.client queryBuildDateAtHost:@"127.0.0.1" port:self.server.localPort
-                           completion:^(NSString *value, NSError *error) {
+    [self.client queryBuildDateWithCompletion:^(NSString *value, NSError *error) {
         XCTAssertNil(error);
         XCTAssertEqualObjects(value, date);
         [reply fulfill];
@@ -161,8 +161,7 @@ static UIView *GXTestView(UIView *root, NSString *identifier) {
     for (NSString *flag in @[@"GX_W3200-V1.0_WL-V0.3.2", @"GX_W3200-V1.0_WL-V0.3.10"]) {
         [self expectCommand:0x32 payload:GXTestByte(1) response:GXTestASCII(flag)];
         XCTestExpectation *reply = [self expectationWithDescription:@"完整显示客户标志"];
-        [self.client queryClientFlagAtHost:@"127.0.0.1" port:self.server.localPort
-                                completion:^(NSString *value, NSError *error) {
+        [self.client queryClientFlagWithCompletion:^(NSString *value, NSError *error) {
             XCTAssertNil(error);
             XCTAssertEqualObjects(value, flag);
             [reply fulfill];
@@ -174,8 +173,7 @@ static UIView *GXTestView(UIView *root, NSString *identifier) {
 - (void)testQueryTimesOutWithoutAReply {
     [self expectCommand:0x00 payload:GXTestByte(1) response:nil];
     XCTestExpectation *timedOut = [self expectationWithDescription:@"没有匹配回包时超时"];
-    [self.client queryRotationAtHost:@"127.0.0.1" port:self.server.localPort
-                          completion:^(NSString *value, NSError *error) {
+    [self.client queryRotationWithCompletion:^(NSString *value, NSError *error) {
         XCTAssertNil(value);
         XCTAssertEqualObjects(error.localizedDescription, @"等待摄像板回复超时。");
         [timedOut fulfill];
@@ -187,8 +185,7 @@ static UIView *GXTestView(UIView *root, NSString *identifier) {
     self.received = [self expectationWithDescription:@"收到带 LF 的下载模式指令"];
     self.received.assertForOverFulfill = YES;
     XCTestExpectation *sent = [self expectationWithDescription:@"下载模式指令已发出"];
-    [self.client rebootToUARTAtHost:@"127.0.0.1" port:self.server.localPort
-                        completion:^(NSString *value, NSError *error) {
+    [self.client rebootToUARTWithCompletion:^(NSString *value, NSError *error) {
         XCTAssertNil(value);
         XCTAssertNil(error);
         [sent fulfill];
@@ -196,7 +193,50 @@ static UIView *GXTestView(UIView *root, NSString *identifier) {
     [self waitForExpectations:@[self.received, sent] timeout:4];
 }
 
-- (void)testControlPageHasSeparateResultsAndLogsConfirmedReplies {
+- (void)testConnectionUsesConfiguredPortAndReleasesItOnDisconnect {
+    uint16_t port = self.client.localPort;
+    XCTAssertNotEqual(port, 0);
+    [self.client disconnect];
+    XCTAssertFalse(self.client.isConnected);
+    XCTAssertEqual(self.client.localPort, 0);
+
+    NSError *error = nil;
+    XCTAssertTrue([self.client connectToHost:@"127.0.0.1" remotePort:self.server.localPort localPort:port error:&error],
+                  @"%@", error);
+    XCTAssertEqual(self.client.localPort, port);
+
+    uint8_t previousSequence = 0;
+    for (NSUInteger index = 0; index < 2; index++) {
+        [self expectCommand:0x00 payload:GXTestByte(1) response:GXTestByte((uint8_t)index)];
+        XCTestExpectation *reply = [self expectationWithDescription:@"同一控制连接收到方向回复"];
+        [self.client queryRotationWithCompletion:^(NSString *value, NSError *replyError) {
+            XCTAssertNil(replyError);
+            XCTAssertEqualObjects(value, (index == 0 ? @"0°" : @"180°"));
+            [reply fulfill];
+        }];
+        [self waitForExpectations:@[self.received, reply] timeout:4];
+        XCTAssertEqual(self.clientPort, port);
+        XCTAssertTrue(self.client.isConnected);
+        if (index > 0) XCTAssertNotEqual(previousSequence, self.sequence);
+        previousSequence = self.sequence;
+    }
+
+    [self.client disconnect];
+    GCDAsyncUdpSocket *probe = [[GCDAsyncUdpSocket alloc] initWithDelegate:nil delegateQueue:dispatch_get_main_queue()];
+    [probe setIPv6Enabled:NO];
+    XCTAssertTrue([probe bindToPort:port error:&error], @"%@", error);
+    [probe close];
+
+    __block BOOL called = NO;
+    [self.client queryRotationWithCompletion:^(NSString *value, NSError *replyError) {
+        XCTAssertNil(value);
+        XCTAssertEqual(replyError.code, GXBoardControlDisconnected);
+        called = YES;
+    }];
+    XCTAssertTrue(called);
+}
+
+- (void)testControlPageUsesInlinePrefixAndIndependentSessionWithReplyLog {
     GXBoardControlViewController *page =
         [[GXBoardControlViewController alloc] initWithHost:@"127.0.0.1" port:self.server.localPort];
     [page loadViewIfNeeded];
@@ -205,10 +245,44 @@ static UIView *GXTestView(UIView *root, NSString *identifier) {
                                    @"boardQueryBuildDate", @"boardQueryClientFlag", @"boardReboot"]) {
         XCTAssertTrue([GXTestView(page.view, identifier) isKindOfClass:UIButton.class]);
         UILabel *result = (UILabel *)GXTestView(page.view, [identifier stringByAppendingString:@"Result"]);
-        XCTAssertEqualObjects(result.text, @"");
+        if ([identifier isEqualToString:@"boardSetZero"] || [identifier isEqualToString:@"boardSetHalf"]) {
+            XCTAssertNil(result);
+        } else {
+            XCTAssertEqualObjects(result.text, @"");
+        }
+        XCTAssertFalse(((UIButton *)GXTestView(page.view, identifier)).enabled);
     }
     UITextView *log = (UITextView *)GXTestView(page.view, @"boardReplyLog");
     XCTAssertEqualObjects(log.text, @"");
+    UITextField *ip = (UITextField *)GXTestView(page.view, @"boardDeviceIP");
+    UITextField *targetPort = (UITextField *)GXTestView(page.view, @"boardDevicePort");
+    UITextField *localPort = (UITextField *)GXTestView(page.view, @"boardLocalPort");
+    UIButton *connect = (UIButton *)GXTestView(page.view, @"boardConnect");
+    UIButton *disconnect = (UIButton *)GXTestView(page.view, @"boardDisconnect");
+    XCTAssertFalse(disconnect.enabled);
+    ip.text = @"127.0.0.1";
+    targetPort.text = [NSString stringWithFormat:@"%u", (unsigned)self.server.localPort];
+    localPort.text = @"0";
+    [connect sendActionsForControlEvents:UIControlEventTouchUpInside];
+    XCTAssertFalse(ip.enabled);
+    XCTAssertTrue(disconnect.enabled);
+
+    NSString *prefix = @"GX-WiFi-";
+    ((UITextField *)GXTestView(page.view, @"boardPrefixField")).text = prefix;
+    [self expectCommand:0x02 payload:GXTestASCII(prefix) response:GXTestByte(0)];
+    UILabel *prefixResult = (UILabel *)GXTestView(page.view, @"boardSSIDResult");
+    XCTestExpectation *prefixShown = [[XCTNSPredicateExpectation alloc]
+        initWithPredicate:[NSPredicate predicateWithFormat:@"text == %@", @"已保存 GX-WiFi-"] object:prefixResult];
+    [(UIButton *)GXTestView(page.view, @"boardSSID") sendActionsForControlEvents:UIControlEventTouchUpInside];
+    [self waitForExpectations:@[self.received, prefixShown] timeout:4];
+    XCTAssertNil(page.presentedViewController);
+
+    [self expectCommand:0x01 payload:GXTestByte(1) response:GXTestByte(0)];
+    NSString *setLog = @"Wi-Fi 前缀 已保存 GX-WiFi-\n设置图像方向 180° 已保存";
+    XCTestExpectation *setLogged = [[XCTNSPredicateExpectation alloc]
+        initWithPredicate:[NSPredicate predicateWithFormat:@"text == %@", setLog] object:log];
+    [(UIButton *)GXTestView(page.view, @"boardSetHalf") sendActionsForControlEvents:UIControlEventTouchUpInside];
+    [self waitForExpectations:@[self.received, setLogged] timeout:4];
 
     [self expectCommand:0x00 payload:GXTestByte(1) response:GXTestByte(0)];
     UILabel *direction = (UILabel *)GXTestView(page.view, @"boardQueryRotationResult");
@@ -216,7 +290,8 @@ static UIView *GXTestView(UIView *root, NSString *identifier) {
         initWithPredicate:[NSPredicate predicateWithFormat:@"text == %@", @"0°"] object:direction];
     [(UIButton *)GXTestView(page.view, @"boardQueryRotation") sendActionsForControlEvents:UIControlEventTouchUpInside];
     [self waitForExpectations:@[self.received, directionShown] timeout:4];
-    XCTAssertEqualObjects(log.text, @"当前图像方向 0°");
+    NSString *directionLog = [setLog stringByAppendingString:@"\n当前图像方向 0°"];
+    XCTAssertEqualObjects(log.text, directionLog);
 
     NSString *flag = @"GX_W3200-V1.0_WL-V0.3.2";
     [self expectCommand:0x32 payload:GXTestByte(1) response:GXTestASCII(flag)];
@@ -228,7 +303,7 @@ static UIView *GXTestView(UIView *root, NSString *identifier) {
 
     XCTAssertEqualObjects(direction.text, @"0°");
     XCTAssertEqualObjects(((UILabel *)GXTestView(page.view, @"boardQueryBuildDateResult")).text, @"");
-    NSString *expectedLog = [@"当前图像方向 0°\n客户标志 " stringByAppendingString:flag];
+    NSString *expectedLog = [NSString stringWithFormat:@"%@\n客户标志 %@", directionLog, flag];
     XCTAssertEqualObjects(log.text, expectedLog);
 
     self.expectedPayload = nil;
@@ -239,6 +314,10 @@ static UIView *GXTestView(UIView *root, NSString *identifier) {
     [(UIButton *)GXTestView(page.view, @"boardReboot") sendActionsForControlEvents:UIControlEventTouchUpInside];
     [self waitForExpectations:@[self.received, rebootShown] timeout:4];
     XCTAssertEqualObjects(log.text, expectedLog);
+    [disconnect sendActionsForControlEvents:UIControlEventTouchUpInside];
+    XCTAssertTrue(ip.enabled);
+    XCTAssertTrue(connect.enabled);
+    XCTAssertFalse(((UIButton *)GXTestView(page.view, @"boardQueryRotation")).enabled);
 }
 
 - (void)udpSocket:(GCDAsyncUdpSocket *)socket didReceiveData:(NSData *)data

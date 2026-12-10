@@ -58,6 +58,8 @@ static NSData *GXControlFrame(uint8_t sequence, GXControlCommand command, NSData
     GCDAsyncUdpSocket *_socket;
     GXControlCommand _command;
     uint8_t _sequence;
+    NSTimeInterval _sequenceAvailableAt[UINT8_MAX + 1];
+    NSUInteger _requestID;
     NSUInteger _sendFailures;
     GXBoardControlCompletion _completion;
 }
@@ -67,8 +69,57 @@ static NSData *GXControlFrame(uint8_t sequence, GXControlCommand command, NSData
     [_socket close];
 }
 
-- (void)setSSIDPrefix:(NSString *)prefix host:(NSString *)host port:(uint16_t)port
-           completion:(GXBoardControlCompletion)completion {
+- (BOOL)isConnected {
+    return _socket != nil;
+}
+
+- (uint16_t)localPort {
+    return _socket.localPort;
+}
+
+- (BOOL)connectToHost:(NSString *)host remotePort:(uint16_t)remotePort localPort:(uint16_t)localPort
+               error:(NSError **)error {
+    if (_socket) {
+        if (error) *error = GXBoardControlError(GXBoardControlBusy, @"请先断开当前控制连接。");
+        return NO;
+    }
+
+    NSString *address = [host stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    struct sockaddr_in endpoint = {0};
+    endpoint.sin_len = sizeof(endpoint);
+    endpoint.sin_family = AF_INET;
+    endpoint.sin_port = htons(remotePort);
+    if (!remotePort || inet_pton(AF_INET, address.UTF8String, &endpoint.sin_addr) != 1 ||
+        endpoint.sin_addr.s_addr == INADDR_ANY || (ntohl(endpoint.sin_addr.s_addr) >> 24) >= 224) {
+        if (error) *error = GXBoardControlError(GXBoardControlInvalidAddress, @"请输入有效的设备 IPv4 地址和端口。");
+        return NO;
+    }
+
+    GCDAsyncUdpSocket *socket = [[GCDAsyncUdpSocket alloc] initWithDelegate:self
+                                                             delegateQueue:dispatch_get_main_queue()];
+    [socket setIPv6Enabled:NO];
+    NSData *endpointData = [NSData dataWithBytes:&endpoint length:sizeof(endpoint)];
+    // 先绑定本地端口，再限定收发端点。控制端口的回复与图传分别接收。
+    if (![socket bindToPort:localPort error:error] ||
+        ![socket connectToAddress:endpointData error:error] ||
+        ![socket beginReceiving:error]) {
+        [socket setDelegate:nil];
+        [socket close];
+        return NO;
+    }
+    _socket = socket;
+    return YES;
+}
+
+- (void)disconnect {
+    GCDAsyncUdpSocket *socket = _socket;
+    _socket = nil;
+    _completion = nil;
+    [socket setDelegate:nil];
+    [socket close];
+}
+
+- (void)setSSIDPrefix:(NSString *)prefix completion:(GXBoardControlCompletion)completion {
     NSData *bytes = [prefix dataUsingEncoding:NSUTF8StringEncoding];
     if (!bytes.length || bytes.length > GXSSIDPrefixMaxBytes ||
         memchr(bytes.bytes, '\0', bytes.length) ||
@@ -78,122 +129,102 @@ static NSData *GXControlFrame(uint8_t sequence, GXControlCommand command, NSData
                                            @"Wi-Fi 前缀须为 1–26 个 UTF-8 字节，且不能含换行或空字符。"));
         return;
     }
-    [self sendCommand:GXControlSetWiFiName payload:bytes host:host port:port completion:completion];
+    [self sendCommand:GXControlSetWiFiName payload:bytes completion:completion];
 }
 
-- (void)setRotated180:(BOOL)rotated host:(NSString *)host port:(uint16_t)port
-           completion:(GXBoardControlCompletion)completion {
+- (void)setRotated180:(BOOL)rotated completion:(GXBoardControlCompletion)completion {
     uint8_t direction = rotated ? 1 : 0;
-    [self sendCommand:GXControlSetFlip payload:[NSData dataWithBytes:&direction length:1]
-                 host:host port:port completion:completion];
+    [self sendCommand:GXControlSetFlip payload:[NSData dataWithBytes:&direction length:1] completion:completion];
 }
 
-- (void)queryRotationAtHost:(NSString *)host port:(uint16_t)port
-                 completion:(GXBoardControlCompletion)completion {
-    [self sendQuery:GXControlGetFlip host:host port:port completion:completion];
+- (void)queryRotationWithCompletion:(GXBoardControlCompletion)completion {
+    [self sendQuery:GXControlGetFlip completion:completion];
 }
 
-- (void)queryBuildDateAtHost:(NSString *)host port:(uint16_t)port
-                  completion:(GXBoardControlCompletion)completion {
-    [self sendQuery:GXControlGetBuildDate host:host port:port completion:completion];
+- (void)queryBuildDateWithCompletion:(GXBoardControlCompletion)completion {
+    [self sendQuery:GXControlGetBuildDate completion:completion];
 }
 
-- (void)queryClientFlagAtHost:(NSString *)host port:(uint16_t)port
-                   completion:(GXBoardControlCompletion)completion {
-    [self sendQuery:GXControlGetClientFlag host:host port:port completion:completion];
+- (void)queryClientFlagWithCompletion:(GXBoardControlCompletion)completion {
+    [self sendQuery:GXControlGetClientFlag completion:completion];
 }
 
-- (void)sendQuery:(GXControlCommand)command host:(NSString *)host port:(uint16_t)port
-        completion:(GXBoardControlCompletion)completion {
+- (void)sendQuery:(GXControlCommand)command completion:(GXBoardControlCompletion)completion {
     const uint8_t parameter = 1;
-    [self sendCommand:command payload:[NSData dataWithBytes:&parameter length:1]
-                 host:host port:port completion:completion];
+    [self sendCommand:command payload:[NSData dataWithBytes:&parameter length:1] completion:completion];
 }
 
-- (void)rebootToUARTAtHost:(NSString *)host port:(uint16_t)port
-                completion:(GXBoardControlCompletion)completion {
+- (void)rebootToUARTWithCompletion:(GXBoardControlCompletion)completion {
     NSData *request = [@"GX_C_RebootUart\n" dataUsingEncoding:NSASCIIStringEncoding];
-    [self sendCommand:GXControlRebootUART payload:request host:host port:port completion:completion];
+    [self sendCommand:GXControlRebootUART payload:request completion:completion];
 }
 
-- (void)sendCommand:(GXControlCommand)command payload:(NSData *)payload
-               host:(NSString *)host port:(uint16_t)port completion:(GXBoardControlCompletion)completion {
-    if (_socket) {
+- (BOOL)reserveSequence {
+    NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
+    uint8_t candidate = (uint8_t)arc4random_uniform(UINT8_MAX + 1);
+    // 复用本地端口后，短时间内的迟到回复和板端去重都需要用不同序号区分。
+    for (NSUInteger offset = 0; offset <= UINT8_MAX; offset++, candidate++) {
+        if (_sequenceAvailableAt[candidate] <= now) {
+            _sequence = candidate;
+            _sequenceAvailableAt[candidate] = now + GXControlReplyTimeout;
+            return YES;
+        }
+    }
+    return NO;
+}
+
+- (void)sendCommand:(GXControlCommand)command payload:(NSData *)payload completion:(GXBoardControlCompletion)completion {
+    if (!_socket) {
+        completion(nil, GXBoardControlError(GXBoardControlDisconnected, @"请先连接摄像板控制。"));
+        return;
+    }
+    if (_completion) {
         completion(nil, GXBoardControlError(GXBoardControlBusy, @"请等待上一条控制指令完成。"));
         return;
     }
-    NSString *address = [host stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-    struct sockaddr_in endpoint = {0};
-    endpoint.sin_len = sizeof(endpoint);
-    endpoint.sin_family = AF_INET;
-    endpoint.sin_port = htons(port);
-    if (!port || inet_pton(AF_INET, address.UTF8String, &endpoint.sin_addr) != 1 ||
-        endpoint.sin_addr.s_addr == INADDR_ANY || (ntohl(endpoint.sin_addr.s_addr) >> 24) >= 224) {
-        completion(nil, GXBoardControlError(GXBoardControlInvalidAddress, @"请输入有效的设备 IPv4 地址和端口。"));
+    BOOL reboot = command == GXControlRebootUART;
+    if (!reboot && ![self reserveSequence]) {
+        completion(nil, GXBoardControlError(GXBoardControlBusy, @"指令发送过快，请稍后重试。"));
         return;
     }
 
     _command = command;
-    _sequence = (uint8_t)arc4random_uniform(256);
     _sendFailures = 0;
     _completion = [completion copy];
-    _socket = [[GCDAsyncUdpSocket alloc] initWithDelegate:self delegateQueue:dispatch_get_main_queue()];
-    [_socket setIPv6Enabled:NO];
-    NSData *endpointData = [NSData dataWithBytes:&endpoint length:sizeof(endpoint)];
-    BOOL reboot = command == GXControlRebootUART;
-    NSError *error = nil;
-    // 连接 UDP socket 只限定收发端点，回复必须来自摄像板的控制端口。
-    if (![_socket connectToAddress:endpointData error:&error] ||
-        (!reboot && ![_socket beginReceiving:&error])) {
-        [self finishWithValue:nil error:error ?: GXBoardControlError(GXBoardControlDisconnected, @"无法建立 UDP 控制会话。")];
-        return;
-    }
-
+    NSUInteger requestID = ++_requestID;
     NSData *request = reboot ? payload : GXControlFrame(_sequence, command, payload);
     NSUInteger copies = reboot ? 1 : GXControlRequestCopies;
-    // 每次操作的三份报文使用相同序号和源端口，板端据此识别重复设置。
+    // 同一操作的三份报文使用相同序号，从控制连接绑定的端口发出。
     for (NSUInteger index = 0; index < copies; index++) {
-        [_socket sendData:request withTimeout:GXControlSendTimeout tag:(long)index];
+        [_socket sendData:request withTimeout:GXControlSendTimeout tag:(long)requestID];
     }
 
     __weak GXBoardControlClient *weakSelf = self;
-    __weak GCDAsyncUdpSocket *requestSocket = _socket;
     NSTimeInterval timeout = reboot ? GXControlSendTimeout : GXControlReplyTimeout;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(timeout * NSEC_PER_SEC)),
                    dispatch_get_main_queue(), ^{
         GXBoardControlClient *strongSelf = weakSelf;
-        GCDAsyncUdpSocket *socket = requestSocket;
-        if (!strongSelf || !socket || socket != strongSelf->_socket) return;
+        if (!strongSelf || !strongSelf->_completion || requestID != strongSelf->_requestID) return;
         NSString *message = reboot ? @"发送下载指令超时。" : @"等待摄像板回复超时。";
         [strongSelf finishWithValue:nil error:GXBoardControlError(GXBoardControlTimeout, message)];
     });
 }
 
-- (void)cancel {
-    GCDAsyncUdpSocket *socket = _socket;
-    _socket = nil;
-    _completion = nil;
-    [socket setDelegate:nil];
-    [socket close];
-}
-
 - (void)finishWithValue:(NSString * _Nullable)value error:(NSError * _Nullable)error {
     GXBoardControlCompletion completion = _completion;
-    [self cancel];
+    _completion = nil;
     if (completion) completion(value, error);
 }
 
 - (void)udpSocket:(GCDAsyncUdpSocket *)socket didSendDataWithTag:(long)tag {
-    (void)tag;
-    if (socket == _socket && _command == GXControlRebootUART) {
+    if (socket == _socket && _completion && tag == (long)_requestID && _command == GXControlRebootUART) {
         [self finishWithValue:nil error:nil];
     }
 }
 
 - (void)udpSocket:(GCDAsyncUdpSocket *)socket didNotSendDataWithTag:(long)tag
       dueToError:(NSError *)error {
-    (void)tag;
-    if (socket != _socket) return;
+    if (socket != _socket || !_completion || tag != (long)_requestID) return;
     if (_command == GXControlRebootUART || ++_sendFailures == GXControlRequestCopies) {
         [self finishWithValue:nil error:error ?: GXBoardControlError(GXBoardControlDisconnected, @"无法发送 UDP 控制指令。")];
     }
@@ -203,7 +234,7 @@ static NSData *GXControlFrame(uint8_t sequence, GXControlCommand command, NSData
       fromAddress:(NSData *)address withFilterContext:(id)filterContext {
     (void)address;
     (void)filterContext;
-    if (socket != _socket || _command == GXControlRebootUART ||
+    if (socket != _socket || !_completion || _command == GXControlRebootUART ||
         data.length <= GXControlFrameOverhead || data.length > GXControlMaxFrameBytes) return;
 
     const uint8_t *bytes = data.bytes;
@@ -236,6 +267,9 @@ static NSData *GXControlFrame(uint8_t sequence, GXControlCommand command, NSData
 
 - (void)udpSocketDidClose:(GCDAsyncUdpSocket *)socket withError:(NSError *)error {
     if (socket != _socket) return;
-    [self finishWithValue:nil error:error ?: GXBoardControlError(GXBoardControlDisconnected, @"UDP 控制会话已关闭。")];
+    _socket = nil;
+    NSError *reason = error ?: GXBoardControlError(GXBoardControlDisconnected, @"UDP 控制会话已关闭。");
+    [self finishWithValue:nil error:reason];
+    if (self.connectionErrorHandler) self.connectionErrorHandler(reason);
 }
 @end
