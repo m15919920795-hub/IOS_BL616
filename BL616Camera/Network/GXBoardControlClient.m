@@ -128,7 +128,7 @@ static NSData *GXControlFrame(uint8_t sequence, GXControlCommand command, NSData
         memchr(bytes.bytes, '\0', bytes.length) ||
         memchr(bytes.bytes, '\r', bytes.length) ||
         memchr(bytes.bytes, '\n', bytes.length)) {
-        completion(nil, GXBoardControlError(GXBoardControlInvalidPrefix,
+        completion(nil, nil, GXBoardControlError(GXBoardControlInvalidPrefix,
                                            @"Wi-Fi 前缀须为 1–26 个 UTF-8 字节，且不能含换行或空字符。"));
         return;
     }
@@ -178,16 +178,16 @@ static NSData *GXControlFrame(uint8_t sequence, GXControlCommand command, NSData
 
 - (void)sendCommand:(GXControlCommand)command payload:(NSData *)payload completion:(GXBoardControlCompletion)completion {
     if (!_socket) {
-        completion(nil, GXBoardControlError(GXBoardControlDisconnected, @"请先连接摄像板控制。"));
+        completion(nil, nil, GXBoardControlError(GXBoardControlDisconnected, @"请先连接摄像板控制。"));
         return;
     }
     if (_completion) {
-        completion(nil, GXBoardControlError(GXBoardControlBusy, @"请等待上一条控制指令完成。"));
+        completion(nil, nil, GXBoardControlError(GXBoardControlBusy, @"请等待上一条控制指令完成。"));
         return;
     }
     BOOL reboot = command == GXControlRebootUART;
     if (!reboot && ![self reserveSequence]) {
-        completion(nil, GXBoardControlError(GXBoardControlBusy, @"指令发送过快，请稍后重试。"));
+        completion(nil, nil, GXBoardControlError(GXBoardControlBusy, @"指令发送过快，请稍后重试。"));
         return;
     }
 
@@ -209,19 +209,20 @@ static NSData *GXControlFrame(uint8_t sequence, GXControlCommand command, NSData
         GXBoardControlClient *strongSelf = weakSelf;
         if (!strongSelf || !strongSelf->_completion || requestID != strongSelf->_requestID) return;
         NSString *message = reboot ? @"发送下载指令超时。" : @"等待摄像板回复超时。";
-        [strongSelf finishWithValue:nil error:GXBoardControlError(GXBoardControlTimeout, message)];
+        [strongSelf finishWithValue:nil replyDatagram:nil error:GXBoardControlError(GXBoardControlTimeout, message)];
     });
 }
 
-- (void)finishWithValue:(NSString * _Nullable)value error:(NSError * _Nullable)error {
+- (void)finishWithValue:(NSString * _Nullable)value replyDatagram:(NSData * _Nullable)replyDatagram
+                  error:(NSError * _Nullable)error {
     GXBoardControlCompletion completion = _completion;
     _completion = nil;
-    if (completion) completion(value, error);
+    if (completion) completion(value, replyDatagram, error);
 }
 
 - (void)udpSocket:(GCDAsyncUdpSocket *)socket didSendDataWithTag:(long)tag {
     if (socket == _socket && _completion && tag == (long)_requestID && _command == GXControlRebootUART) {
-        [self finishWithValue:nil error:nil];
+        [self finishWithValue:nil replyDatagram:nil error:nil];
     }
 }
 
@@ -229,7 +230,7 @@ static NSData *GXControlFrame(uint8_t sequence, GXControlCommand command, NSData
       dueToError:(NSError *)error {
     if (socket != _socket || !_completion || tag != (long)_requestID) return;
     if (_command == GXControlRebootUART || ++_sendFailures == GXControlRequestCopies) {
-        [self finishWithValue:nil error:error ?: GXBoardControlError(GXBoardControlDisconnected, @"无法发送 UDP 控制指令。")];
+        [self finishWithValue:nil replyDatagram:nil error:error ?: GXBoardControlError(GXBoardControlDisconnected, @"无法发送 UDP 控制指令。")];
     }
 }
 
@@ -254,17 +255,17 @@ static NSData *GXControlFrame(uint8_t sequence, GXControlCommand command, NSData
             if (payload[index] < 0x20 || payload[index] > 0x7e) return;
         }
         NSString *text = [[NSString alloc] initWithBytes:payload length:length encoding:NSASCIIStringEncoding];
-        [self finishWithValue:text error:nil];
+        [self finishWithValue:text replyDatagram:data error:nil];
         return;
     }
 
     if (length != 1 || payload[0] > 1) return;
     if (_command == GXControlGetFlip) {
-        [self finishWithValue:(payload[0] == 1 ? @"180°" : @"0°") error:nil];
+        [self finishWithValue:(payload[0] == 1 ? @"180°" : @"0°") replyDatagram:data error:nil];
     } else if (payload[0] == 0) {
-        [self finishWithValue:nil error:nil];
+        [self finishWithValue:nil replyDatagram:data error:nil];
     } else {
-        [self finishWithValue:nil error:GXBoardControlError(GXBoardControlRejected, @"摄像板返回设置失败。")];
+        [self finishWithValue:nil replyDatagram:data error:GXBoardControlError(GXBoardControlRejected, @"摄像板返回设置失败。")];
     }
 }
 
@@ -272,7 +273,7 @@ static NSData *GXControlFrame(uint8_t sequence, GXControlCommand command, NSData
     if (socket != _socket) return;
     _socket = nil;
     NSError *reason = error ?: GXBoardControlError(GXBoardControlDisconnected, @"UDP 控制会话已关闭。");
-    [self finishWithValue:nil error:reason];
+    [self finishWithValue:nil replyDatagram:nil error:reason];
     if (self.connectionErrorHandler) self.connectionErrorHandler(reason);
 }
 @end

@@ -24,6 +24,15 @@ static NSMutableData *GXTestFrame(uint8_t sequence, uint8_t command, NSData *pay
     return frame;
 }
 
+static NSString *GXTestLogEntry(NSString *summary, NSData *datagram) {
+    NSMutableArray<NSString *> *hexBytes = [NSMutableArray arrayWithCapacity:datagram.length];
+    const uint8_t *bytes = datagram.bytes;
+    for (NSUInteger index = 0; index < datagram.length; index++) {
+        [hexBytes addObject:[NSString stringWithFormat:@"%02X", (unsigned)bytes[index]]];
+    }
+    return [NSString stringWithFormat:@"%@\n%@", summary, [hexBytes componentsJoinedByString:@" "]];
+}
+
 static UIView *GXTestView(UIView *root, NSString *identifier) {
     if ([root.accessibilityIdentifier isEqualToString:identifier]) return root;
     for (UIView *child in root.subviews) {
@@ -81,8 +90,9 @@ static UIView *GXTestView(UIView *root, NSString *identifier) {
     [self expectCommand:0x02 payload:[prefix dataUsingEncoding:NSUTF8StringEncoding] response:GXTestByte(0)];
     XCTestExpectation *reply = [self expectationWithDescription:@"收到保存成功回复"];
     [self.client setSSIDPrefix:prefix
-                   completion:^(NSString *value, NSError *error) {
+                   completion:^(NSString *value, NSData *replyDatagram, NSError *error) {
         XCTAssertNil(error);
+        XCTAssertEqualObjects(replyDatagram, GXTestFrame(self.sequence, 0x02, GXTestByte(0)));
         XCTAssertNil(value);
         [reply fulfill];
     }];
@@ -95,8 +105,9 @@ static UIView *GXTestView(UIView *root, NSString *identifier) {
     for (NSString *prefix in @[@"", @"车车车车车车车车车", @"Car\n01", @"Car\r01", nullChar]) {
         __block BOOL called = NO;
         [self.client setSSIDPrefix:prefix
-                       completion:^(NSString *value, NSError *error) {
+                       completion:^(NSString *value, NSData *replyDatagram, NSError *error) {
             XCTAssertNil(value);
+            XCTAssertNil(replyDatagram);
             XCTAssertNotNil(error);
             called = YES;
         }];
@@ -109,8 +120,9 @@ static UIView *GXTestView(UIView *root, NSString *identifier) {
         [self expectCommand:0x01 payload:GXTestByte(rotated.boolValue ? 1 : 0) response:GXTestByte(0)];
         XCTestExpectation *reply = [self expectationWithDescription:@"收到方向设置回复"];
         [self.client setRotated180:rotated.boolValue
-                       completion:^(NSString *value, NSError *error) {
+                       completion:^(NSString *value, NSData *replyDatagram, NSError *error) {
             XCTAssertNil(error);
+            XCTAssertEqualObjects(replyDatagram, GXTestFrame(self.sequence, 0x01, GXTestByte(0)));
             XCTAssertNil(value);
             [reply fulfill];
         }];
@@ -122,8 +134,9 @@ static UIView *GXTestView(UIView *root, NSString *identifier) {
     [self expectCommand:0x01 payload:GXTestByte(1) response:GXTestByte(1)];
     XCTestExpectation *reply = [self expectationWithDescription:@"收到设置失败回复"];
     [self.client setRotated180:YES
-                   completion:^(NSString *value, NSError *error) {
+                   completion:^(NSString *value, NSData *replyDatagram, NSError *error) {
         XCTAssertNil(value);
+        XCTAssertEqualObjects(replyDatagram, GXTestFrame(self.sequence, 0x01, GXTestByte(1)));
         XCTAssertNotNil(error);
         [reply fulfill];
     }];
@@ -134,8 +147,9 @@ static UIView *GXTestView(UIView *root, NSString *identifier) {
     for (NSNumber *rotated in @[@NO, @YES]) {
         [self expectCommand:0x00 payload:GXTestByte(1) response:GXTestByte(rotated.boolValue ? 1 : 0)];
         XCTestExpectation *reply = [self expectationWithDescription:@"收到当前方向"];
-        [self.client queryRotationWithCompletion:^(NSString *value, NSError *error) {
+        [self.client queryRotationWithCompletion:^(NSString *value, NSData *replyDatagram, NSError *error) {
             XCTAssertNil(error);
+            XCTAssertEqualObjects(replyDatagram, GXTestFrame(self.sequence, 0x00, GXTestByte(rotated.boolValue ? 1 : 0)));
             XCTAssertEqualObjects(value, (rotated.boolValue ? @"180°" : @"0°"));
             [reply fulfill];
         }];
@@ -148,8 +162,9 @@ static UIView *GXTestView(UIView *root, NSString *identifier) {
     self.sendBadReplies = YES;
     [self expectCommand:0x30 payload:GXTestByte(1) response:GXTestASCII(date)];
     XCTestExpectation *reply = [self expectationWithDescription:@"收到编译时间并保留日期中的空格"];
-    [self.client queryBuildDateWithCompletion:^(NSString *value, NSError *error) {
+    [self.client queryBuildDateWithCompletion:^(NSString *value, NSData *replyDatagram, NSError *error) {
         XCTAssertNil(error);
+        XCTAssertEqualObjects(replyDatagram, GXTestFrame(self.sequence, 0x30, GXTestASCII(date)));
         XCTAssertEqualObjects(value, date);
         [reply fulfill];
     }];
@@ -161,8 +176,9 @@ static UIView *GXTestView(UIView *root, NSString *identifier) {
     for (NSString *flag in @[@"GX_W3200-V1.0_WL-V0.3.2", @"GX_W3200-V1.0_WL-V0.3.10"]) {
         [self expectCommand:0x32 payload:GXTestByte(1) response:GXTestASCII(flag)];
         XCTestExpectation *reply = [self expectationWithDescription:@"完整显示客户标志"];
-        [self.client queryClientFlagWithCompletion:^(NSString *value, NSError *error) {
+        [self.client queryClientFlagWithCompletion:^(NSString *value, NSData *replyDatagram, NSError *error) {
             XCTAssertNil(error);
+            XCTAssertEqualObjects(replyDatagram, GXTestFrame(self.sequence, 0x32, GXTestASCII(flag)));
             XCTAssertEqualObjects(value, flag);
             [reply fulfill];
         }];
@@ -173,8 +189,9 @@ static UIView *GXTestView(UIView *root, NSString *identifier) {
 - (void)testQueryTimesOutWithoutAReply {
     [self expectCommand:0x00 payload:GXTestByte(1) response:nil];
     XCTestExpectation *timedOut = [self expectationWithDescription:@"没有匹配回包时超时"];
-    [self.client queryRotationWithCompletion:^(NSString *value, NSError *error) {
+    [self.client queryRotationWithCompletion:^(NSString *value, NSData *replyDatagram, NSError *error) {
         XCTAssertNil(value);
+        XCTAssertNil(replyDatagram);
         XCTAssertEqualObjects(error.localizedDescription, @"等待摄像板回复超时。");
         [timedOut fulfill];
     }];
@@ -185,8 +202,9 @@ static UIView *GXTestView(UIView *root, NSString *identifier) {
     self.received = [self expectationWithDescription:@"收到带 LF 的下载模式指令"];
     self.received.assertForOverFulfill = YES;
     XCTestExpectation *sent = [self expectationWithDescription:@"下载模式指令已发出"];
-    [self.client rebootToUARTWithCompletion:^(NSString *value, NSError *error) {
+    [self.client rebootToUARTWithCompletion:^(NSString *value, NSData *replyDatagram, NSError *error) {
         XCTAssertNil(value);
+        XCTAssertNil(replyDatagram);
         XCTAssertNil(error);
         [sent fulfill];
     }];
@@ -221,8 +239,9 @@ static UIView *GXTestView(UIView *root, NSString *identifier) {
     for (NSUInteger index = 0; index < 2; index++) {
         [self expectCommand:0x00 payload:GXTestByte(1) response:GXTestByte((uint8_t)index)];
         XCTestExpectation *reply = [self expectationWithDescription:@"同一控制连接收到方向回复"];
-        [self.client queryRotationWithCompletion:^(NSString *value, NSError *replyError) {
+        [self.client queryRotationWithCompletion:^(NSString *value, NSData *replyDatagram, NSError *replyError) {
             XCTAssertNil(replyError);
+            XCTAssertNotNil(replyDatagram);
             XCTAssertEqualObjects(value, (index == 0 ? @"0°" : @"180°"));
             [reply fulfill];
         }];
@@ -239,8 +258,9 @@ static UIView *GXTestView(UIView *root, NSString *identifier) {
     [probe disconnect];
 
     __block BOOL called = NO;
-    [self.client queryRotationWithCompletion:^(NSString *value, NSError *replyError) {
+    [self.client queryRotationWithCompletion:^(NSString *value, NSData *replyDatagram, NSError *replyError) {
         XCTAssertNil(value);
+        XCTAssertNil(replyDatagram);
         XCTAssertEqual(replyError.code, GXBoardControlDisconnected);
         called = YES;
     }];
@@ -295,13 +315,18 @@ static UIView *GXTestView(UIView *root, NSString *identifier) {
     [(UIButton *)GXTestView(page.view, @"boardSSID") sendActionsForControlEvents:UIControlEventTouchUpInside];
     [self waitForExpectations:@[self.received, prefixShown] timeout:4];
     XCTAssertNil(page.presentedViewController);
+    NSString *prefixLog = GXTestLogEntry(@"Wi-Fi 前缀 已保存 GX-WiFi-", GXTestFrame(self.sequence, 0x02, GXTestByte(0)));
+    XCTAssertEqualObjects(log.text, prefixLog);
 
     [self expectCommand:0x01 payload:GXTestByte(1) response:GXTestByte(0)];
-    NSString *setLog = @"Wi-Fi 前缀 已保存 GX-WiFi-\n设置图像方向 180° 已保存";
+    NSString *setSummary = @"设置图像方向 180° 已保存";
     XCTestExpectation *setLogged = [[XCTNSPredicateExpectation alloc]
-        initWithPredicate:[NSPredicate predicateWithFormat:@"text == %@", setLog] object:log];
+        initWithPredicate:[NSPredicate predicateWithFormat:@"text CONTAINS %@", setSummary] object:log];
     [(UIButton *)GXTestView(page.view, @"boardSetHalf") sendActionsForControlEvents:UIControlEventTouchUpInside];
     [self waitForExpectations:@[self.received, setLogged] timeout:4];
+    NSString *setEntry = GXTestLogEntry(setSummary, GXTestFrame(self.sequence, 0x01, GXTestByte(0)));
+    NSString *setLog = [NSString stringWithFormat:@"%@\n%@", prefixLog, setEntry];
+    XCTAssertEqualObjects(log.text, setLog);
 
     [self expectCommand:0x00 payload:GXTestByte(1) response:GXTestByte(0)];
     UILabel *direction = (UILabel *)GXTestView(page.view, @"boardQueryRotationResult");
@@ -309,7 +334,8 @@ static UIView *GXTestView(UIView *root, NSString *identifier) {
         initWithPredicate:[NSPredicate predicateWithFormat:@"text == %@", @"0°"] object:direction];
     [(UIButton *)GXTestView(page.view, @"boardQueryRotation") sendActionsForControlEvents:UIControlEventTouchUpInside];
     [self waitForExpectations:@[self.received, directionShown] timeout:4];
-    NSString *directionLog = [setLog stringByAppendingString:@"\n当前图像方向 0°"];
+    NSString *directionEntry = GXTestLogEntry(@"当前图像方向 0°", GXTestFrame(self.sequence, 0x00, GXTestByte(0)));
+    NSString *directionLog = [NSString stringWithFormat:@"%@\n%@", setLog, directionEntry];
     XCTAssertEqualObjects(log.text, directionLog);
 
     NSString *flag = @"GX_W3200-V1.0_WL-V0.3.2";
@@ -322,7 +348,9 @@ static UIView *GXTestView(UIView *root, NSString *identifier) {
 
     XCTAssertEqualObjects(direction.text, @"0°");
     XCTAssertEqualObjects(((UILabel *)GXTestView(page.view, @"boardQueryBuildDateResult")).text, @"");
-    NSString *expectedLog = [NSString stringWithFormat:@"%@\n客户标志 %@", directionLog, flag];
+    NSString *flagSummary = [@"客户标志 " stringByAppendingString:flag];
+    NSString *flagEntry = GXTestLogEntry(flagSummary, GXTestFrame(self.sequence, 0x32, GXTestASCII(flag)));
+    NSString *expectedLog = [NSString stringWithFormat:@"%@\n%@", directionLog, flagEntry];
     XCTAssertEqualObjects(log.text, expectedLog);
 
     self.expectedPayload = nil;

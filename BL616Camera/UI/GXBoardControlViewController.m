@@ -356,9 +356,17 @@ static NSString * const GXBoardLocalPortKey = @"boardControlLocalPort";
     [self updateControls];
 }
 
-- (void)appendReply:(NSString *)summary {
+- (void)appendReply:(NSString *)summary datagram:(NSData *)datagram {
+    // 直接使用校验过的接收缓冲区，保留帧头、序号、长度以及原校验码。
+    const uint8_t *bytes = datagram.bytes;
+    NSMutableString *hex = [NSMutableString stringWithCapacity:datagram.length * 3];
+    for (NSUInteger index = 0; index < datagram.length; index++) {
+        if (index > 0) [hex appendString:@" "];
+        [hex appendFormat:@"%02X", (unsigned)bytes[index]];
+    }
+
     if (_replies.count == GXBoardReplyLogLimit) [_replies removeObjectAtIndex:0];
-    [_replies addObject:summary];
+    [_replies addObject:[NSString stringWithFormat:@"%@\n%@", summary, hex]];
     _replyLog.text = [_replies componentsJoinedByString:@"\n"];
     [_replyLog scrollRangeToVisible:NSMakeRange(_replyLog.text.length - 1, 1)];
 }
@@ -374,15 +382,14 @@ static NSString * const GXBoardLocalPortKey = @"boardControlLocalPort";
     [self updateControls];
 
     __weak GXBoardControlViewController *weakSelf = self;
-    return ^(NSString *value, NSError *error) {
+    return ^(NSString *value, NSData *replyDatagram, NSError *error) {
         GXBoardControlViewController *page = weakSelf;
         if (!page) return;
         NSString *result = error ? error.localizedDescription : (value ?: okValue);
         [page showResult:result];
-        BOOL rejected = [error.domain isEqualToString:GXBoardControlErrorDomain] &&
-                        error.code == GXBoardControlRejected;
-        if (logLabel && (!error || rejected)) {
-            [page appendReply:[NSString stringWithFormat:@"%@ %@", logLabel, result]];
+        if (logLabel && replyDatagram) {
+            NSString *summary = [NSString stringWithFormat:@"%@ %@", logLabel, result];
+            [page appendReply:summary datagram:replyDatagram];
         } else if (error && !page->_results[@(action)]) {
             page->_operationStatus.text = result;
             page->_operationStatus.hidden = NO;

@@ -14,8 +14,9 @@ typedef NS_ERROR_ENUM(GXBoardControlErrorDomain, GXBoardControlErrorCode) {
     GXBoardControlDisconnected,
 };
 
-// 查询成功时 value 为方向或文本，设置成功和下载指令发出时 value 为 nil。
-typedef void (^GXBoardControlCompletion)(NSString * _Nullable value, NSError * _Nullable error);
+// value 是查询值。replyDatagram 保留通过校验的设备回包，包括设置失败回包。
+typedef void (^GXBoardControlCompletion)(NSString * _Nullable value, NSData * _Nullable replyDatagram,
+                                        NSError * _Nullable error);
 
 // 调用及完成回调均在主线程，同一控制会话复用已绑定的 UDP 端口。
 @interface GXBoardControlClient : NSObject
