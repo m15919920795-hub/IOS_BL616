@@ -276,6 +276,7 @@ static UIView *GXTestView(UIView *root, NSString *identifier) {
             else [defaults removeObjectForKey:key];
         }
     }];
+    [defaults removeObjectForKey:@"boardControlLocalPort"];
     GXBoardControlViewController *page =
         [[GXBoardControlViewController alloc] initWithHost:@"127.0.0.1" port:self.server.localPort];
     [page loadViewIfNeeded];
@@ -296,6 +297,7 @@ static UIView *GXTestView(UIView *root, NSString *identifier) {
     UITextField *ip = (UITextField *)GXTestView(page.view, @"boardDeviceIP");
     UITextField *targetPort = (UITextField *)GXTestView(page.view, @"boardDevicePort");
     UITextField *localPort = (UITextField *)GXTestView(page.view, @"boardLocalPort");
+    XCTAssertEqualObjects(localPort.text, @"7080");
     UIButton *connect = (UIButton *)GXTestView(page.view, @"boardConnect");
     UIButton *disconnect = (UIButton *)GXTestView(page.view, @"boardDisconnect");
     XCTAssertFalse(disconnect.enabled);
@@ -305,6 +307,7 @@ static UIView *GXTestView(UIView *root, NSString *identifier) {
     [connect sendActionsForControlEvents:UIControlEventTouchUpInside];
     XCTAssertFalse(ip.enabled);
     XCTAssertTrue(disconnect.enabled);
+    XCTAssertEqualObjects([defaults stringForKey:@"boardControlLocalPort"], @"0");
 
     NSString *prefix = @"GX-WiFi-";
     ((UITextField *)GXTestView(page.view, @"boardPrefixField")).text = prefix;

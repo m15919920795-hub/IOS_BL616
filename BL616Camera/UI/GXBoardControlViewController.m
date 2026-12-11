@@ -226,7 +226,7 @@ static NSString * const GXBoardLocalPortKey = @"boardControlLocalPort";
     NSString *port = [NSString stringWithFormat:@"%u", (unsigned)_defaultPort];
     _devicePort = [self fieldWithText:([defaults stringForKey:GXBoardRemotePortKey] ?: port)
                                label:@"设备端口" identifier:@"boardDevicePort"];
-    _localPort = [self fieldWithText:([defaults stringForKey:GXBoardLocalPortKey] ?: @"0")
+    _localPort = [self fieldWithText:([defaults stringForKey:GXBoardLocalPortKey] ?: @"7080")
                               label:@"本地端口" identifier:@"boardLocalPort"];
     for (UITextField *field in @[_deviceIP, _devicePort, _localPort]) {
         field.keyboardType = UIKeyboardTypeNumbersAndPunctuation;
