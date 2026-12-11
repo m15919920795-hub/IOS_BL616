@@ -103,9 +103,8 @@ Mac 上检查无签名编译：
 bash tools/check_macos.sh
 ```
 
-GitHub Actions 会运行协议检查和 iOS 模拟器 XCTest，包括连接、START、JPEG 接收、
-完成 ACK、STOP、断开后的端口释放以及取消未发出的 START。
-另覆盖图像来源端口与指令端口不同、首帧序号大于 1，以及畸形数据的原始收包诊断。
+日常推送由 GitHub Actions 运行协议检查。App 的功能验收在 iPhone 真机上进行，拉取 `main` 后用 Xcode 安装运行。
+需要模拟器时，可在 GitHub Actions 手动运行此工作流。
 Xcode 工程由 `tools/generate_project.py` 生成；增删源文件后运行该脚本，提交生成结果。
 
 AppIcon 使用黑白 Power Craze 车标，已配置 iPhone、iPad 和 App Store 所需尺寸。
