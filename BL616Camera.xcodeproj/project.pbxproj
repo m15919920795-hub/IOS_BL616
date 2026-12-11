@@ -56,14 +56,14 @@
 		AE5634A8A20AAC9BD95B2933 /* CameraViewController.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = CameraViewController.h; sourceTree = "<group>"; };
 		B4B5BABF2DDB455E44208CA4 /* System/Library/Frameworks/UIKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; path = System/Library/Frameworks/UIKit.framework; sourceTree = SDKROOT; };
 		BC0847BDA5DE1A32A6B3916B /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		BD80A600F9095768E5543FD4 /* GXBoardControlViewController.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = GXBoardControlViewController.h; sourceTree = "<group>"; };
 		DF525092DB256934DF593110 /* HBUDPClient.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = HBUDPClient.h; sourceTree = "<group>"; };
 		E6FB6BD3D7A0786FA64FFAD3 /* SceneDelegate.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = SceneDelegate.m; sourceTree = "<group>"; };
 		E8D8F99299BC37DD4D378622 /* GXBoardControlClient.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = GXBoardControlClient.m; sourceTree = "<group>"; };
+		EBCD355FFF2DA1AAC978CE17 /* GXBoardControlViewController.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = GXBoardControlViewController.m; sourceTree = "<group>"; };
 		F5A0707D8E20611475685A74 /* SceneDelegate.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = SceneDelegate.h; sourceTree = "<group>"; };
 		F5B53CB60C85D3A708832158 /* GXBoardControlClientTests.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = GXBoardControlClientTests.m; sourceTree = "<group>"; };
 		F7DA919FC671ED3448CAC0DC /* AppDelegate.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = AppDelegate.m; sourceTree = "<group>"; };
-		BD80A600F9095768E5543FD4 /* GXBoardControlViewController.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = GXBoardControlViewController.h; sourceTree = "<group>"; };
-		EBCD355FFF2DA1AAC978CE17 /* GXBoardControlViewController.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = GXBoardControlViewController.m; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -367,10 +367,10 @@
 					"$(SRCROOT)/BL616Camera/Video",
 				);
 				INFOPLIST_FILE = BL616Camera/Resources/Info.plist;
-				MARKETING_VERSION = 0.2.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.gz.cardashboard;
+				MARKETING_VERSION = 0.3.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.gz.bl616camera;
 				PRODUCT_NAME = "$(TARGET_NAME)";
-				PROVISIONING_PROFILE_SPECIFIER = CardashDevPF20260724;
+				PROVISIONING_PROFILE_SPECIFIER = BL616CameraDevPF20261205;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Release;
@@ -454,10 +454,10 @@
 					"$(SRCROOT)/BL616Camera/Video",
 				);
 				INFOPLIST_FILE = BL616Camera/Resources/Info.plist;
-				MARKETING_VERSION = 0.2.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.gz.cardashboard;
+				MARKETING_VERSION = 0.3.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.gz.bl616camera;
 				PRODUCT_NAME = "$(TARGET_NAME)";
-				PROVISIONING_PROFILE_SPECIFIER = CardashDevPF20260724;
+				PROVISIONING_PROFILE_SPECIFIER = BL616CameraDevPF20261205;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Debug;
