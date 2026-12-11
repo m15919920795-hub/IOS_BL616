@@ -24,8 +24,6 @@ typedef NS_ENUM(NSUInteger, GXCameraPanel) {
     UIButton *_connect, *_disconnect, *_start, *_stop;
     UIStackView *_previewControls;
     UIVisualEffectView *_controlsPanel;
-    UIImageView *_preview;
-    NSArray<NSLayoutConstraint *> *_fullPreviewLayout, *_splitPreviewLayout;
     GXCameraPanel _visiblePanel;
     UILabel *_status;
     HBClientState _clientState;
@@ -43,25 +41,22 @@ typedef NS_ENUM(NSUInteger, GXCameraPanel) {
     
     self.view.backgroundColor = UIColor.blackColor;
     self.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
-    _preview = [[UIImageView alloc] init];
-    _preview.translatesAutoresizingMaskIntoConstraints = NO;
-    _preview.backgroundColor = UIColor.blackColor;
-    _preview.contentMode = UIViewContentModeScaleAspectFit;
-    _preview.accessibilityLabel = @"摄像头实时画面";
-    _preview.accessibilityIdentifier = @"cameraPreview";
-    _preview.userInteractionEnabled = YES;
-    [self.view addSubview:_preview];
-    _fullPreviewLayout = @[
-        [_preview.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
-        [_preview.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor]
-    ];
-    [NSLayoutConstraint activateConstraints:_fullPreviewLayout];
+    UIImageView *preview = [[UIImageView alloc] init];
+    preview.translatesAutoresizingMaskIntoConstraints = NO;
+    preview.backgroundColor = UIColor.blackColor;
+    preview.contentMode = UIViewContentModeScaleAspectFit;
+    preview.accessibilityLabel = @"摄像头实时画面";
+    preview.accessibilityIdentifier = @"cameraPreview";
+    preview.userInteractionEnabled = YES;
+    [self.view addSubview:preview];
     [NSLayoutConstraint activateConstraints:@[
-        [_preview.topAnchor constraintEqualToAnchor:self.view.topAnchor],
-        [_preview.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor]
+        [preview.topAnchor constraintEqualToAnchor:self.view.topAnchor],
+        [preview.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
+        [preview.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
+        [preview.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor]
     ]];
-    [_preview addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(controlsTapped)]];
-    _renderer = [[JPEGRenderer alloc] initWithImageView:_preview];
+    [preview addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(controlsTapped)]];
+    _renderer = [[JPEGRenderer alloc] initWithImageView:preview];
 
     _controlsPanel = [[UIVisualEffectView alloc]
         initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemChromeMaterialDark]];
@@ -187,17 +182,10 @@ typedef NS_ENUM(NSUInteger, GXCameraPanel) {
 - (void)setVisiblePanel:(GXCameraPanel)panel {
     if (_visiblePanel == panel) return;
     [self hideKeyboard];
-    BOOL wasBoardVisible = _visiblePanel == GXCameraPanelBoard;
-    BOOL boardVisible = panel == GXCameraPanelBoard;
-    if (wasBoardVisible != boardVisible) {
-        // 保留同一个预览视图和解码器，面板打开时把完整画面缩放到左侧。
-        [NSLayoutConstraint deactivateConstraints:wasBoardVisible ? _splitPreviewLayout : _fullPreviewLayout];
-        [NSLayoutConstraint activateConstraints:boardVisible ? _splitPreviewLayout : _fullPreviewLayout];
-    }
     _visiblePanel = panel;
     _controlsPanel.hidden = panel != GXCameraPanelStream;
     _previewControls.hidden = panel != GXCameraPanelNone;
-    [_boardControlPage setPanelVisible:boardVisible];
+    [_boardControlPage setPanelVisible:panel == GXCameraPanelBoard];
     [self setNeedsUpdateOfHomeIndicatorAutoHidden];
 }
 - (UILabel *)label:(NSString *)text size:(CGFloat)size {
@@ -280,21 +268,16 @@ typedef NS_ENUM(NSUInteger, GXCameraPanel) {
         [self.view addSubview:panel];
 
         UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
-        NSLayoutConstraint *width = [panel.widthAnchor constraintEqualToConstant:400];
-        width.priority = UILayoutPriorityDefaultHigh;
         NSLayoutConstraint *bottom = [panel.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-8];
         bottom.priority = UILayoutPriorityDefaultHigh;
+        // 控制面板覆盖在原有预览上，打开和收起时画面保持全屏布局。
         [NSLayoutConstraint activateConstraints:@[
-            width, bottom,
-            [panel.widthAnchor constraintLessThanOrEqualToAnchor:safe.widthAnchor multiplier:0.54],
-            [panel.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-8],
+            bottom,
+            [panel.widthAnchor constraintEqualToAnchor:safe.widthAnchor multiplier:0.80],
+            [panel.centerXAnchor constraintEqualToAnchor:safe.centerXAnchor],
             [panel.topAnchor constraintEqualToAnchor:safe.topAnchor constant:8],
             [panel.bottomAnchor constraintLessThanOrEqualToAnchor:self.view.keyboardLayoutGuide.topAnchor constant:-8]
         ]];
-        _splitPreviewLayout = @[
-            [_preview.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:8],
-            [_preview.trailingAnchor constraintEqualToAnchor:panel.leadingAnchor constant:-8]
-        ];
         [_boardControlPage didMoveToParentViewController:self];
     }
     [self setVisiblePanel:GXCameraPanelBoard];

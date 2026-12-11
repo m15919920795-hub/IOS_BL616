@@ -326,15 +326,15 @@ static UIView *GXTestView(UIView *root, NSString *identifier) {
     [self waitForExpectations:@[subscription, self.received, receivedRaw, receivedReply] timeout:4];
 }
 
-- (void)testBoardControlKeepsTheSamePreviewVisible {
+- (void)testBoardControlOverlaysTheFullSizePreview {
     CameraViewController *camera = [[CameraViewController alloc] init];
     [camera loadViewIfNeeded];
     camera.view.frame = CGRectMake(0, 0, 844, 390);
     [camera.view layoutIfNeeded];
     UIImageView *preview = (UIImageView *)GXTestView(camera.view, @"cameraPreview");
     XCTAssertNotNil(preview);
-    CGFloat fullWidth = CGRectGetWidth(preview.frame);
-    XCTAssertGreaterThan(fullWidth, 0);
+    CGRect fullFrame = preview.frame;
+    XCTAssertGreaterThan(CGRectGetWidth(fullFrame), 0);
     UIImage *image = [UIImage systemImageNamed:@"camera"];
     preview.image = image;
 
@@ -346,7 +346,13 @@ static UIView *GXTestView(UIView *root, NSString *identifier) {
     XCTAssertFalse(panel.hidden);
     XCTAssertEqual(GXTestView(camera.view, @"cameraPreview"), preview);
     XCTAssertEqual(preview.image, image);
-    XCTAssertLessThan(CGRectGetMaxX(preview.frame), CGRectGetMinX(panel.frame));
+    XCTAssertTrue(CGRectEqualToRect(preview.frame, fullFrame));
+    CGRect safeFrame = camera.view.safeAreaLayoutGuide.layoutFrame;
+    XCTAssertEqualWithAccuracy(CGRectGetWidth(panel.frame), CGRectGetWidth(safeFrame) * 0.80, 1);
+    XCTAssertEqualWithAccuracy(CGRectGetMidX(panel.frame), CGRectGetMidX(safeFrame), 1);
+    XCTAssertGreaterThan([camera.view.subviews indexOfObject:panel], [camera.view.subviews indexOfObject:preview]);
+    XCTAssertLessThan(CGColorGetAlpha(panel.backgroundColor.CGColor), 1);
+    XCTAssertEqualWithAccuracy(panel.alpha, 1, 0.001);
 
     HBUDPClient *stream = [[HBUDPClient alloc] init];
     [(id<HBUDPClientDelegate>)camera client:stream didUpdateStatus:@{
@@ -357,7 +363,7 @@ static UIView *GXTestView(UIView *root, NSString *identifier) {
     [(UIButton *)GXTestView(panel, @"closeBoardControl") sendActionsForControlEvents:UIControlEventTouchUpInside];
     [camera.view layoutIfNeeded];
     XCTAssertTrue(panel.hidden);
-    XCTAssertEqualWithAccuracy(CGRectGetWidth(preview.frame), fullWidth, 0.5);
+    XCTAssertTrue(CGRectEqualToRect(preview.frame, fullFrame));
     XCTAssertEqual(preview.image, image);
 }
 

@@ -69,8 +69,10 @@ static NSString * const GXBoardLocalPortKey = @"boardControlLocalPort";
 }
 
 - (void)loadView {
-    UIVisualEffectView *panel = [[UIVisualEffectView alloc]
-        initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemChromeMaterialDark]];
+    UIView *panel = [[UIView alloc] init];
+    // 透明度只应用在面板背景，避免降低文字和按钮的对比度。
+    panel.opaque = NO;
+    panel.backgroundColor = [UIColor colorWithWhite:0.05 alpha:0.72];
     panel.layer.cornerRadius = 18;
     panel.clipsToBounds = YES;
     panel.accessibilityIdentifier = @"boardControlPage";
@@ -79,7 +81,7 @@ static NSString * const GXBoardLocalPortKey = @"boardControlLocalPort";
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    UIView *content = ((UIVisualEffectView *)self.view).contentView;
+    UIView *content = self.view;
 
     UILabel *title = [[UILabel alloc] init];
     title.text = @"摄像板控制";
@@ -154,17 +156,21 @@ static NSString * const GXBoardLocalPortKey = @"boardControlLocalPort";
     _replyLog.accessibilityLabel = @"UDP 回包日志";
     _replyLog.editable = NO;
     _replyLog.text = @"";
-    _replyLog.backgroundColor = UIColor.secondarySystemBackgroundColor;
+    _replyLog.opaque = NO;
+    _replyLog.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.28];
     _replyLog.layer.cornerRadius = 12;
     _replyLog.textContainerInset = UIEdgeInsetsMake(10, 10, 10, 10);
     _replyLog.font = [UIFontMetrics.defaultMetrics scaledFontForFont:[UIFont monospacedSystemFontOfSize:13 weight:UIFontWeightRegular]];
     _replyLog.adjustsFontForContentSizeCategory = YES;
 
-    [actions addArrangedSubview:logTitle];
-    [actions addArrangedSubview:_replyLog];
-    [_replyLog.heightAnchor constraintEqualToConstant:128].active = YES;
+    UIStackView *log = [[UIStackView alloc] initWithArrangedSubviews:@[logTitle, _replyLog]];
+    log.axis = UILayoutConstraintAxisVertical;
+    log.spacing = 8;
 
-    UIStackView *page = [[UIStackView alloc] initWithArrangedSubviews:@[header, actionScroll]];
+    UIStackView *body = [[UIStackView alloc] initWithArrangedSubviews:@[actionScroll, log]];
+    body.spacing = 16;
+
+    UIStackView *page = [[UIStackView alloc] initWithArrangedSubviews:@[header, body]];
     page.axis = UILayoutConstraintAxisVertical;
     page.spacing = 8;
     page.translatesAutoresizingMaskIntoConstraints = NO;
@@ -175,6 +181,7 @@ static NSString * const GXBoardLocalPortKey = @"boardControlLocalPort";
         [page.bottomAnchor constraintEqualToAnchor:content.bottomAnchor constant:-8],
         [page.leadingAnchor constraintEqualToAnchor:content.leadingAnchor constant:12],
         [page.trailingAnchor constraintEqualToAnchor:content.trailingAnchor constant:-12],
+        [actionScroll.widthAnchor constraintEqualToAnchor:body.widthAnchor multiplier:0.58],
         [actions.topAnchor constraintEqualToAnchor:actionScroll.contentLayoutGuide.topAnchor],
         [actions.bottomAnchor constraintEqualToAnchor:actionScroll.contentLayoutGuide.bottomAnchor],
         [actions.leadingAnchor constraintEqualToAnchor:actionScroll.contentLayoutGuide.leadingAnchor],
