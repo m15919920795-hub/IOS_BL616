@@ -295,7 +295,7 @@ static UIView *GXTestView(UIView *root, NSString *identifier) {
     [self expectClient:self.client toBindPort:GXBoardControlPort];
     if (!self.client.isConnected) return;
 
-    self.vehicleSender = [[GCDAsyncUdpSocket alloc] initWithDelegate:nil delegateQueue:dispatch_get_main_queue()];
+    self.vehicleSender = [[GCDAsyncUdpSocket alloc] initWithDelegate:self delegateQueue:dispatch_get_main_queue()];
     [self.vehicleSender setIPv6Enabled:NO];
     NSError *error = nil;
     XCTAssertTrue([self.vehicleSender bindToPort:7081 interface:@"127.0.0.1" error:&error], @"%@", error);
