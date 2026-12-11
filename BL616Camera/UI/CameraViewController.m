@@ -5,6 +5,12 @@
 #import "JPEGRenderer.h"
 #import "LocalNetworkPrivacy.h"
 
+typedef NS_ENUM(NSUInteger, GXCameraPanel) {
+    GXCameraPanelNone,
+    GXCameraPanelStream,
+    GXCameraPanelBoard,
+};
+
 @interface CameraViewController () <HBUDPClientDelegate>
 
 @property (nonatomic, strong, nullable) LocalNetworkPrivacy *localNetworkPrivacy;
@@ -18,6 +24,9 @@
     UIButton *_connect, *_disconnect, *_start, *_stop;
     UIStackView *_previewControls;
     UIVisualEffectView *_controlsPanel;
+    UIImageView *_preview;
+    NSArray<NSLayoutConstraint *> *_fullPreviewLayout, *_splitPreviewLayout;
+    GXCameraPanel _visiblePanel;
     UILabel *_status;
     HBClientState _clientState;
     uint64_t _generation;
@@ -34,21 +43,25 @@
     
     self.view.backgroundColor = UIColor.blackColor;
     self.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
-    UIImageView *preview = [[UIImageView alloc] init];
-    preview.translatesAutoresizingMaskIntoConstraints = NO;
-    preview.backgroundColor = UIColor.blackColor;
-    preview.contentMode = UIViewContentModeScaleAspectFit;
-    preview.accessibilityLabel = @"摄像头实时画面";
-    preview.userInteractionEnabled = YES;
-    [self.view addSubview:preview];
+    _preview = [[UIImageView alloc] init];
+    _preview.translatesAutoresizingMaskIntoConstraints = NO;
+    _preview.backgroundColor = UIColor.blackColor;
+    _preview.contentMode = UIViewContentModeScaleAspectFit;
+    _preview.accessibilityLabel = @"摄像头实时画面";
+    _preview.accessibilityIdentifier = @"cameraPreview";
+    _preview.userInteractionEnabled = YES;
+    [self.view addSubview:_preview];
+    _fullPreviewLayout = @[
+        [_preview.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
+        [_preview.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor]
+    ];
+    [NSLayoutConstraint activateConstraints:_fullPreviewLayout];
     [NSLayoutConstraint activateConstraints:@[
-        [preview.topAnchor constraintEqualToAnchor:self.view.topAnchor],
-        [preview.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
-        [preview.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
-        [preview.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor]
+        [_preview.topAnchor constraintEqualToAnchor:self.view.topAnchor],
+        [_preview.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor]
     ]];
-    [preview addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(controlsTapped)]];
-    _renderer = [[JPEGRenderer alloc] initWithImageView:preview];
+    [_preview addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(controlsTapped)]];
+    _renderer = [[JPEGRenderer alloc] initWithImageView:_preview];
 
     _controlsPanel = [[UIVisualEffectView alloc]
         initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemChromeMaterialDark]];
@@ -167,12 +180,24 @@
 - (UIInterfaceOrientation)preferredInterfaceOrientationForPresentation { return UIInterfaceOrientationLandscapeRight; }
 - (BOOL)shouldAutorotate { return YES; }
 - (BOOL)prefersStatusBarHidden { return YES; }
-- (BOOL)prefersHomeIndicatorAutoHidden { return _controlsPanel.hidden; }
-- (void)controlsTapped { [self setControlsVisible:_controlsPanel.hidden]; }
-- (void)setControlsVisible:(BOOL)visible {
-    if (!visible) [self hideKeyboard];
-    _controlsPanel.hidden = !visible;
-    _previewControls.hidden = visible;
+- (BOOL)prefersHomeIndicatorAutoHidden { return _visiblePanel == GXCameraPanelNone; }
+- (void)controlsTapped {
+    [self setVisiblePanel:_visiblePanel == GXCameraPanelNone ? GXCameraPanelStream : GXCameraPanelNone];
+}
+- (void)setVisiblePanel:(GXCameraPanel)panel {
+    if (_visiblePanel == panel) return;
+    [self hideKeyboard];
+    BOOL wasBoardVisible = _visiblePanel == GXCameraPanelBoard;
+    BOOL boardVisible = panel == GXCameraPanelBoard;
+    if (wasBoardVisible != boardVisible) {
+        // 保留同一个预览视图和解码器，面板打开时把完整画面缩放到左侧。
+        [NSLayoutConstraint deactivateConstraints:wasBoardVisible ? _splitPreviewLayout : _fullPreviewLayout];
+        [NSLayoutConstraint activateConstraints:boardVisible ? _splitPreviewLayout : _fullPreviewLayout];
+    }
+    _visiblePanel = panel;
+    _controlsPanel.hidden = panel != GXCameraPanelStream;
+    _previewControls.hidden = panel != GXCameraPanelNone;
+    [_boardControlPage setPanelVisible:boardVisible];
     [self setNeedsUpdateOfHomeIndicatorAutoHidden];
 }
 - (UILabel *)label:(NSString *)text size:(CGFloat)size {
@@ -241,13 +266,38 @@
 - (void)hideKeyboard { [self.view endEditing:YES]; }
 
 - (void)openBoardControl {
-    if (self.presentedViewController) return;
-    NSString *host = [(_host.text ?: @"") stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
     if (!_boardControlPage) {
+        NSString *host = [(_host.text ?: @"") stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
         _boardControlPage = [[GXBoardControlViewController alloc] initWithHost:host port:GXBoardControlPort];
+        __weak CameraViewController *weakSelf = self;
+        _boardControlPage.closeHandler = ^{
+            [weakSelf setVisiblePanel:GXCameraPanelNone];
+        };
+
+        [self addChildViewController:_boardControlPage];
+        UIView *panel = _boardControlPage.view;
+        panel.translatesAutoresizingMaskIntoConstraints = NO;
+        [self.view addSubview:panel];
+
+        UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
+        NSLayoutConstraint *width = [panel.widthAnchor constraintEqualToConstant:400];
+        width.priority = UILayoutPriorityDefaultHigh;
+        NSLayoutConstraint *bottom = [panel.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-8];
+        bottom.priority = UILayoutPriorityDefaultHigh;
+        [NSLayoutConstraint activateConstraints:@[
+            width, bottom,
+            [panel.widthAnchor constraintLessThanOrEqualToAnchor:safe.widthAnchor multiplier:0.54],
+            [panel.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-8],
+            [panel.topAnchor constraintEqualToAnchor:safe.topAnchor constant:8],
+            [panel.bottomAnchor constraintLessThanOrEqualToAnchor:self.view.keyboardLayoutGuide.topAnchor constant:-8]
+        ]];
+        _splitPreviewLayout = @[
+            [_preview.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:8],
+            [_preview.trailingAnchor constraintEqualToAnchor:panel.leadingAnchor constant:-8]
+        ];
+        [_boardControlPage didMoveToParentViewController:self];
     }
-    [self setControlsVisible:NO];
-    [self presentViewController:_boardControlPage animated:YES completion:nil];
+    [self setVisiblePanel:GXCameraPanelBoard];
 }
 
 - (void)backgrounded:(NSNotification *)notification {
@@ -272,12 +322,13 @@
     _clientState = [status[@"state"] integerValue];
     [self updateControls:_clientState];
     _status.text = status[@"detail"];
-    if (_clientState == HBClientStreaming && previousState != HBClientStreaming)
-        [self setControlsVisible:NO];
-    else if ((_clientState == HBClientDisconnected && previousState != HBClientDisconnected) ||
-             (_clientState == HBClientStopping &&
-              (previousState == HBClientStarting || previousState == HBClientStreaming)))
-        [self setControlsVisible:YES];
+    if (_clientState == HBClientStreaming && previousState != HBClientStreaming) {
+        if (_visiblePanel == GXCameraPanelStream) [self setVisiblePanel:GXCameraPanelNone];
+    } else if ((_clientState == HBClientDisconnected && previousState != HBClientDisconnected) ||
+               (_clientState == HBClientStopping &&
+                (previousState == HBClientStarting || previousState == HBClientStreaming))) {
+        [self setVisiblePanel:GXCameraPanelStream];
+    }
 }
 - (void)client:(HBUDPClient *)client didReceiveJPEG:(NSData *)jpeg generation:(uint64_t)generation {
     (void)client; [_renderer submitJPEG:jpeg generation:generation];

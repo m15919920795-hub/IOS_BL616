@@ -3,6 +3,7 @@
 
 typedef NS_ENUM(NSInteger, GXBoardAction) {
     GXBoardActionSSID,
+    GXBoardActionQuerySSID,
     GXBoardActionSetZero,
     GXBoardActionSetHalf,
     GXBoardActionQueryRotation,
@@ -13,6 +14,20 @@ typedef NS_ENUM(NSInteger, GXBoardAction) {
 };
 
 static const NSUInteger GXBoardReplyLogLimit = 200;
+static const NSUInteger GXBoardVehicleRXPreviewBytes = 48;
+static const NSTimeInterval GXBoardVehicleRXDisplayInterval = 0.25;
+
+static NSString *GXBoardHex(NSData *data, NSUInteger limit) {
+    const uint8_t *bytes = data.bytes;
+    NSUInteger length = MIN(data.length, limit);
+    NSMutableString *hex = [NSMutableString stringWithCapacity:length * 3];
+    for (NSUInteger index = 0; index < length; index++) {
+        if (index > 0) [hex appendString:@" "];
+        [hex appendFormat:@"%02X", (unsigned)bytes[index]];
+    }
+    if (length < data.length) [hex appendString:@" …"];
+    return hex;
+}
 static NSString * const GXBoardHostKey = @"boardControlHost";
 static NSString * const GXBoardRemotePortKey = @"boardControlRemotePort";
 static NSString * const GXBoardLocalPortKey = @"boardControlLocalPort";
@@ -27,12 +42,18 @@ static NSString * const GXBoardLocalPortKey = @"boardControlLocalPort";
     GXBoardControlClient *_client;
     UITextField *_deviceIP, *_devicePort, *_localPort, *_prefixField;
     UIButton *_connect, *_disconnect;
+    UIStackView *_connectionSettings;
     UILabel *_connectionStatus, *_operationStatus;
     NSMutableArray<UIButton *> *_buttons;
     NSMutableDictionary<NSNumber *, UILabel *> *_results;
     NSNumber *_activeAction;
     UITextView *_replyLog;
     NSMutableArray<NSString *> *_replies;
+    UISwitch *_vehicleRXSwitch;
+    UILabel *_vehicleRXStatus;
+    NSData *_latestVehicleRX;
+    NSUInteger _vehicleRXBytes;
+    NSTimeInterval _vehicleRXDisplayedAt;
 }
 
 - (instancetype)initWithHost:(NSString *)host port:(uint16_t)port {
@@ -42,23 +63,23 @@ static NSString * const GXBoardLocalPortKey = @"boardControlLocalPort";
         _defaultPort = port;
         _client = [[GXBoardControlClient alloc] init];
         _replies = [NSMutableArray array];
-        self.modalPresentationStyle = UIModalPresentationFullScreen;
         self.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
     }
     return self;
 }
 
-- (UIInterfaceOrientationMask)supportedInterfaceOrientations { return UIInterfaceOrientationMaskLandscape; }
-- (UIInterfaceOrientation)preferredInterfaceOrientationForPresentation {
-    UIInterfaceOrientation current = self.presentingViewController.view.window.windowScene.interfaceOrientation;
-    return current == UIInterfaceOrientationLandscapeLeft ? current : UIInterfaceOrientationLandscapeRight;
+- (void)loadView {
+    UIVisualEffectView *panel = [[UIVisualEffectView alloc]
+        initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemChromeMaterialDark]];
+    panel.layer.cornerRadius = 18;
+    panel.clipsToBounds = YES;
+    panel.accessibilityIdentifier = @"boardControlPage";
+    self.view = panel;
 }
-- (BOOL)prefersStatusBarHidden { return YES; }
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.view.backgroundColor = UIColor.systemBackgroundColor;
-    self.view.accessibilityIdentifier = @"boardControlPage";
+    UIView *content = ((UIVisualEffectView *)self.view).contentView;
 
     UILabel *title = [[UILabel alloc] init];
     title.text = @"摄像板控制";
@@ -67,12 +88,15 @@ static NSString * const GXBoardLocalPortKey = @"boardControlLocalPort";
     title.accessibilityTraits |= UIAccessibilityTraitHeader;
 
     UIButton *close = [UIButton buttonWithType:UIButtonTypeSystem];
-    UIButtonConfiguration *closeStyle = [UIButtonConfiguration tintedButtonConfiguration];
-    closeStyle.title = @"返回图传";
+    UIButtonConfiguration *closeStyle = [UIButtonConfiguration plainButtonConfiguration];
+    closeStyle.image = [UIImage systemImageNamed:@"xmark"];
     close.configuration = closeStyle;
+    close.tintColor = UIColor.whiteColor;
     close.accessibilityIdentifier = @"closeBoardControl";
+    close.accessibilityLabel = @"收起摄像板控制";
     [close addTarget:self action:@selector(closeTapped) forControlEvents:UIControlEventTouchUpInside];
     [close.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
+    [close.widthAnchor constraintEqualToConstant:44].active = YES;
 
     UIStackView *header = [[UIStackView alloc] initWithArrangedSubviews:@[title, close]];
     header.alignment = UIStackViewAlignmentCenter;
@@ -80,6 +104,7 @@ static NSString * const GXBoardLocalPortKey = @"boardControlLocalPort";
 
     UIScrollView *actionScroll = [[UIScrollView alloc] init];
     actionScroll.keyboardDismissMode = UIScrollViewKeyboardDismissModeOnDrag;
+    actionScroll.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
     UIStackView *actions = [[UIStackView alloc] init];
     actions.axis = UILayoutConstraintAxisVertical;
     actions.spacing = 8;
@@ -89,6 +114,11 @@ static NSString * const GXBoardLocalPortKey = @"boardControlLocalPort";
     _buttons = [NSMutableArray arrayWithCapacity:GXBoardActionCount];
     _results = [NSMutableDictionary dictionary];
     [self addConnectionControlsToStack:actions];
+
+    UIButton *zero = [self boardButtonWithTitle:@"设置方向 0°" identifier:@"boardSetZero" action:GXBoardActionSetZero];
+    UIButton *half = [self boardButtonWithTitle:@"设置方向 180°" identifier:@"boardSetHalf" action:GXBoardActionSetHalf];
+    [actions addArrangedSubview:[self pairWithFirst:zero second:half]];
+    [self addAction:GXBoardActionQueryRotation title:@"查询图像方向" identifier:@"boardQueryRotation" toStack:actions];
 
     _operationStatus = [self statusLabelWithText:@""];
     _operationStatus.hidden = YES;
@@ -105,15 +135,13 @@ static NSString * const GXBoardLocalPortKey = @"boardControlLocalPort";
     UILabel *prefixResult = [self resultForAction:GXBoardActionSSID title:@"Wi-Fi 前缀" identifier:@"boardSSID"];
     [actions addArrangedSubview:prefixResult];
 
-    UIButton *zero = [self boardButtonWithTitle:@"设置方向 0°" identifier:@"boardSetZero" action:GXBoardActionSetZero];
-    UIButton *half = [self boardButtonWithTitle:@"设置方向 180°" identifier:@"boardSetHalf" action:GXBoardActionSetHalf];
-    [actions addArrangedSubview:[self pairWithFirst:zero second:half]];
-
-    [self addAction:GXBoardActionQueryRotation title:@"查询图像方向" identifier:@"boardQueryRotation" toStack:actions];
+    [self addAction:GXBoardActionQuerySSID title:@"获取 Wi-Fi 前缀" identifier:@"boardQuerySSID" toStack:actions];
+    [self addVehicleRXControlsToStack:actions];
     [self addAction:GXBoardActionQueryBuildDate title:@"查询编译时间" identifier:@"boardQueryBuildDate" toStack:actions];
     [self addAction:GXBoardActionQueryClientFlag title:@"查询客户标志" identifier:@"boardQueryClientFlag" toStack:actions];
     [self addAction:GXBoardActionReboot title:@"进入串口下载模式" identifier:@"boardReboot" toStack:actions];
     [self updateControls];
+    [self updateVehicleRXStatus];
 
     UILabel *logTitle = [[UILabel alloc] init];
     logTitle.text = @"UDP 回包日志";
@@ -132,35 +160,32 @@ static NSString * const GXBoardLocalPortKey = @"boardControlLocalPort";
     _replyLog.font = [UIFontMetrics.defaultMetrics scaledFontForFont:[UIFont monospacedSystemFontOfSize:13 weight:UIFontWeightRegular]];
     _replyLog.adjustsFontForContentSizeCategory = YES;
 
-    UIStackView *log = [[UIStackView alloc] initWithArrangedSubviews:@[logTitle, _replyLog]];
-    log.axis = UILayoutConstraintAxisVertical;
-    log.spacing = 8;
+    [actions addArrangedSubview:logTitle];
+    [actions addArrangedSubview:_replyLog];
+    [_replyLog.heightAnchor constraintEqualToConstant:128].active = YES;
 
-    UIStackView *body = [[UIStackView alloc] initWithArrangedSubviews:@[actionScroll, log]];
-    body.spacing = 16;
-
-    UIStackView *page = [[UIStackView alloc] initWithArrangedSubviews:@[header, body]];
+    UIStackView *page = [[UIStackView alloc] initWithArrangedSubviews:@[header, actionScroll]];
     page.axis = UILayoutConstraintAxisVertical;
     page.spacing = 8;
     page.translatesAutoresizingMaskIntoConstraints = NO;
-    [self.view addSubview:page];
+    [content addSubview:page];
 
-    UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
-    NSLayoutConstraint *bottom = [page.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-12];
-    bottom.priority = UILayoutPriorityDefaultHigh;
     [NSLayoutConstraint activateConstraints:@[
-        bottom,
-        [page.bottomAnchor constraintLessThanOrEqualToAnchor:self.view.keyboardLayoutGuide.topAnchor constant:-8],
-        [page.topAnchor constraintEqualToAnchor:safe.topAnchor constant:8],
-        [page.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:16],
-        [page.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-16],
-        [actionScroll.widthAnchor constraintEqualToAnchor:body.widthAnchor multiplier:0.54],
+        [page.topAnchor constraintEqualToAnchor:content.topAnchor constant:8],
+        [page.bottomAnchor constraintEqualToAnchor:content.bottomAnchor constant:-8],
+        [page.leadingAnchor constraintEqualToAnchor:content.leadingAnchor constant:12],
+        [page.trailingAnchor constraintEqualToAnchor:content.trailingAnchor constant:-12],
         [actions.topAnchor constraintEqualToAnchor:actionScroll.contentLayoutGuide.topAnchor],
         [actions.bottomAnchor constraintEqualToAnchor:actionScroll.contentLayoutGuide.bottomAnchor],
         [actions.leadingAnchor constraintEqualToAnchor:actionScroll.contentLayoutGuide.leadingAnchor],
         [actions.trailingAnchor constraintEqualToAnchor:actionScroll.contentLayoutGuide.trailingAnchor],
         [actions.widthAnchor constraintEqualToAnchor:actionScroll.frameLayoutGuide.widthAnchor]
     ]];
+}
+
+- (void)setPanelVisible:(BOOL)visible {
+    self.view.hidden = !visible;
+    if (visible) [self updateVehicleRXStatus];
 }
 
 - (UILabel *)statusLabelWithText:(NSString *)text {
@@ -237,15 +262,80 @@ static NSString * const GXBoardLocalPortKey = @"boardControlLocalPort";
     _connectionStatus = [self statusLabelWithText:@"控制未连接"];
     _connectionStatus.accessibilityIdentifier = @"boardConnectionStatus";
 
-    [stack addArrangedSubview:[self labeledField:_deviceIP]];
-    [stack addArrangedSubview:[self pairWithFirst:[self labeledField:_devicePort] second:[self labeledField:_localPort]]];
-    [stack addArrangedSubview:[self pairWithFirst:_connect second:_disconnect]];
-    [stack addArrangedSubview:_connectionStatus];
+    UIStackView *ports = [self pairWithFirst:[self labeledField:_devicePort] second:[self labeledField:_localPort]];
+    _connectionSettings = [[UIStackView alloc] initWithArrangedSubviews:@[[self labeledField:_deviceIP], ports, _connect]];
+    _connectionSettings.axis = UILayoutConstraintAxisVertical;
+    _connectionSettings.spacing = 8;
+    [stack addArrangedSubview:_connectionSettings];
+
+    UIStackView *statusRow = [[UIStackView alloc] initWithArrangedSubviews:@[_connectionStatus, _disconnect]];
+    statusRow.alignment = UIStackViewAlignmentCenter;
+    statusRow.spacing = 8;
+    [_disconnect setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    [_disconnect setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    [stack addArrangedSubview:statusRow];
 
     __weak GXBoardControlViewController *weakSelf = self;
     _client.connectionErrorHandler = ^(NSError *error) {
         [weakSelf showConnectionStatus:error.localizedDescription];
     };
+}
+
+- (void)addVehicleRXControlsToStack:(UIStackView *)stack {
+    UILabel *label = [self statusLabelWithText:@"串口 RX"];
+    _vehicleRXSwitch = [[UISwitch alloc] init];
+    _vehicleRXSwitch.accessibilityIdentifier = @"boardVehicleRXSwitch";
+    _vehicleRXSwitch.accessibilityLabel = label.text;
+    [_vehicleRXSwitch addTarget:self action:@selector(vehicleRXToggled) forControlEvents:UIControlEventValueChanged];
+    UIStackView *row = [[UIStackView alloc] initWithArrangedSubviews:@[label, _vehicleRXSwitch]];
+    row.alignment = UIStackViewAlignmentCenter;
+    row.spacing = 8;
+    [stack addArrangedSubview:row];
+
+    _vehicleRXStatus = [self statusLabelWithText:@""];
+    _vehicleRXStatus.accessibilityIdentifier = @"boardVehicleRXStatus";
+    [stack addArrangedSubview:_vehicleRXStatus];
+
+    __weak GXBoardControlViewController *weakSelf = self;
+    _client.vehicleRXHandler = ^(NSData *data) {
+        [weakSelf receiveVehicleRX:data];
+    };
+}
+
+- (void)vehicleRXToggled {
+    _client.vehicleRXEnabled = _vehicleRXSwitch.isOn;
+    _vehicleRXBytes = 0;
+    _latestVehicleRX = nil;
+    _vehicleRXDisplayedAt = 0;
+    [self updateVehicleRXStatus];
+}
+
+- (void)receiveVehicleRX:(NSData *)data {
+    _vehicleRXBytes += data.length;
+    _latestVehicleRX = data;
+    // 返回预览后仍然接收，隐藏的控制页只累计字节数和最近一包。
+    NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
+    if (self.viewIfLoaded.window && !self.view.hidden && now - _vehicleRXDisplayedAt >= GXBoardVehicleRXDisplayInterval) {
+        [self updateVehicleRXStatus];
+    }
+}
+
+- (void)updateVehicleRXStatus {
+    _vehicleRXSwitch.enabled = _client.canEnableVehicleRX;
+    _vehicleRXSwitch.on = _client.isVehicleRXEnabled;
+    if (!_vehicleRXSwitch.enabled) {
+        _vehicleRXStatus.text = _client.isConnected ? @"串口 RX 使用本地端口 7080" : @"";
+    } else if (!_vehicleRXSwitch.isOn) {
+        _vehicleRXStatus.text = @"";
+    } else if (!_latestVehicleRX) {
+        _vehicleRXStatus.text = @"等待小车串口数据";
+    } else {
+        _vehicleRXStatus.text = [NSString stringWithFormat:@"累计 %lu 字节 · 最近 %lu 字节\n%@",
+            (unsigned long)_vehicleRXBytes, (unsigned long)_latestVehicleRX.length,
+            GXBoardHex(_latestVehicleRX, GXBoardVehicleRXPreviewBytes)];
+        _vehicleRXDisplayedAt = NSProcessInfo.processInfo.systemUptime;
+    }
+    _vehicleRXStatus.hidden = _vehicleRXStatus.text.length == 0;
 }
 
 - (UIButton *)boardButtonWithTitle:(NSString *)title identifier:(NSString *)identifier action:(GXBoardAction)action {
@@ -324,8 +414,7 @@ static NSString * const GXBoardLocalPortKey = @"boardControlLocalPort";
 }
 
 - (void)closeTapped {
-    [self.view endEditing:YES];
-    [self dismissViewControllerAnimated:YES completion:nil];
+    if (self.closeHandler) self.closeHandler();
 }
 
 - (void)disconnectControl {
@@ -337,11 +426,14 @@ static NSString * const GXBoardLocalPortKey = @"boardControlLocalPort";
 - (void)showConnectionStatus:(NSString *)text {
     _connectionStatus.text = text;
     [self updateControls];
+    [self updateVehicleRXStatus];
 }
 
 - (void)updateControls {
     BOOL connected = _client.isConnected;
     _deviceIP.enabled = _devicePort.enabled = _localPort.enabled = _connect.enabled = !connected;
+    _connectionSettings.hidden = connected;
+    _disconnect.hidden = !connected;
     _disconnect.enabled = connected;
     BOOL canSend = connected && !_activeAction;
     _prefixField.enabled = canSend;
@@ -358,12 +450,7 @@ static NSString * const GXBoardLocalPortKey = @"boardControlLocalPort";
 
 - (void)appendReply:(NSString *)summary datagram:(NSData *)datagram {
     // 直接使用校验过的接收缓冲区，保留帧头、序号、长度以及原校验码。
-    const uint8_t *bytes = datagram.bytes;
-    NSMutableString *hex = [NSMutableString stringWithCapacity:datagram.length * 3];
-    for (NSUInteger index = 0; index < datagram.length; index++) {
-        if (index > 0) [hex appendString:@" "];
-        [hex appendFormat:@"%02X", (unsigned)bytes[index]];
-    }
+    NSString *hex = GXBoardHex(datagram, datagram.length);
 
     if (_replies.count == GXBoardReplyLogLimit) [_replies removeObjectAtIndex:0];
     [_replies addObject:[NSString stringWithFormat:@"%@\n%@", summary, hex]];
@@ -403,6 +490,10 @@ static NSString * const GXBoardLocalPortKey = @"boardControlLocalPort";
     switch ((GXBoardAction)sender.tag) {
         case GXBoardActionSSID:
             [self saveSSIDPrefix:_prefixField.text ?: @""];
+            break;
+        case GXBoardActionQuerySSID:
+            [_client querySSIDPrefixWithCompletion:
+                [self beginAction:GXBoardActionQuerySSID okValue:@"" logLabel:@"当前 Wi-Fi 前缀"]];
             break;
         case GXBoardActionSetZero:
         case GXBoardActionSetHalf: {

@@ -5,6 +5,8 @@
 #import <string.h>
 
 const uint16_t GXBoardControlPort = 7080;
+static const uint16_t GXBoardVehicleUARTSourcePort = 7081;
+static const NSTimeInterval GXBoardVehicleRXRenewalInterval = 2.0;
 NSErrorDomain const GXBoardControlErrorDomain = @"com.guanxukeji.bl616.board-control";
 static const NSUInteger GXSSIDPrefixMaxBytes = 26;
 static const NSUInteger GXControlMaxFrameBytes = 64;
@@ -21,6 +23,7 @@ typedef NS_ENUM(NSUInteger, GXControlCommand) {
     GXControlSetWiFiName = 0x02,
     GXControlGetBuildDate = 0x30,
     GXControlGetClientFlag = 0x32,
+    GXControlGetWiFiName = 0xa2,
     GXControlRebootUART = 0x100,
 };
 
@@ -28,6 +31,11 @@ static NSError *GXBoardControlError(GXBoardControlErrorCode code, NSString *desc
     return [NSError errorWithDomain:GXBoardControlErrorDomain
                                code:code
                            userInfo:@{NSLocalizedDescriptionKey: description}];
+}
+
+static BOOL GXControlValidSSIDPrefix(const void *bytes, NSUInteger length) {
+    return length > 0 && length <= GXSSIDPrefixMaxBytes &&
+        !memchr(bytes, '\0', length) && !memchr(bytes, '\r', length) && !memchr(bytes, '\n', length);
 }
 
 static uint8_t GXControlChecksum(const uint8_t *bytes, NSUInteger length) {
@@ -56,6 +64,9 @@ static NSData *GXControlFrame(uint8_t sequence, GXControlCommand command, NSData
 
 @implementation GXBoardControlClient {
     GCDAsyncUdpSocket *_socket;
+    NSData *_commandAddress;
+    struct sockaddr_in _board;
+    NSTimer *_vehicleRXTimer;
     GXControlCommand _command;
     uint8_t _sequence;
     NSTimeInterval _sequenceAvailableAt[UINT8_MAX + 1];
@@ -65,6 +76,7 @@ static NSData *GXControlFrame(uint8_t sequence, GXControlCommand command, NSData
 }
 
 - (void)dealloc {
+    [_vehicleRXTimer invalidate];
     [_socket setDelegate:nil];
     [_socket close];
 }
@@ -98,23 +110,52 @@ static NSData *GXControlFrame(uint8_t sequence, GXControlCommand command, NSData
     GCDAsyncUdpSocket *socket = [[GCDAsyncUdpSocket alloc] initWithDelegate:self
                                                              delegateQueue:dispatch_get_main_queue()];
     [socket setIPv6Enabled:NO];
-    NSData *endpointData = [NSData dataWithBytes:&endpoint length:sizeof(endpoint)];
-    // 先绑定本地端口，再限定收发端点。确认底层 UDP 连接完成后才开放操作。
+    // 同一个本地端口接收板端控制回复和串口上报，收到报文后按地址与源端口分流。
     NSError *reason = nil;
-    if (![socket bindToPort:localPort error:&reason] ||
-        ![socket connectToAddress:endpointData error:&reason] ||
-        ![socket isConnected] ||
-        ![socket beginReceiving:&reason]) {
+    if (![socket bindToPort:localPort error:&reason] || ![socket beginReceiving:&reason]) {
         if (error) *error = reason ?: GXBoardControlError(GXBoardControlDisconnected, @"无法建立 UDP 控制连接。");
         [socket setDelegate:nil];
         [socket close];
         return NO;
     }
+    _board = endpoint;
+    _commandAddress = [NSData dataWithBytes:&endpoint length:sizeof(endpoint)];
     _socket = socket;
     return YES;
 }
 
+- (BOOL)canEnableVehicleRX {
+    return _socket.localPort == GXBoardControlPort && ntohs(_board.sin_port) != GXBoardVehicleUARTSourcePort;
+}
+
+- (BOOL)isVehicleRXEnabled {
+    return _vehicleRXTimer != nil;
+}
+
+- (void)sendVehicleRXMode:(BOOL)enabled {
+    NSString *command = enabled ? @"GX_C_UartRx==1\n" : @"GX_C_UartRx==0\n";
+    [_socket sendData:[command dataUsingEncoding:NSASCIIStringEncoding] toAddress:_commandAddress
+          withTimeout:GXControlSendTimeout tag:0];
+}
+
+- (void)setVehicleRXEnabled:(BOOL)enabled {
+    if (enabled == self.isVehicleRXEnabled || (enabled && !self.canEnableVehicleRX)) return;
+    if (enabled) {
+        __weak GXBoardControlClient *weakSelf = self;
+        _vehicleRXTimer = [NSTimer timerWithTimeInterval:GXBoardVehicleRXRenewalInterval repeats:YES block:^(NSTimer *timer) {
+            (void)timer;
+            [weakSelf sendVehicleRXMode:YES];
+        }];
+        [[NSRunLoop mainRunLoop] addTimer:_vehicleRXTimer forMode:NSRunLoopCommonModes];
+    } else {
+        [_vehicleRXTimer invalidate];
+        _vehicleRXTimer = nil;
+    }
+    [self sendVehicleRXMode:enabled];
+}
+
 - (void)disconnect {
+    self.vehicleRXEnabled = NO;
     GCDAsyncUdpSocket *socket = _socket;
     _socket = nil;
     _completion = nil;
@@ -124,15 +165,16 @@ static NSData *GXControlFrame(uint8_t sequence, GXControlCommand command, NSData
 
 - (void)setSSIDPrefix:(NSString *)prefix completion:(GXBoardControlCompletion)completion {
     NSData *bytes = [prefix dataUsingEncoding:NSUTF8StringEncoding];
-    if (!bytes.length || bytes.length > GXSSIDPrefixMaxBytes ||
-        memchr(bytes.bytes, '\0', bytes.length) ||
-        memchr(bytes.bytes, '\r', bytes.length) ||
-        memchr(bytes.bytes, '\n', bytes.length)) {
+    if (!GXControlValidSSIDPrefix(bytes.bytes, bytes.length)) {
         completion(nil, nil, GXBoardControlError(GXBoardControlInvalidPrefix,
                                            @"Wi-Fi 前缀须为 1–26 个 UTF-8 字节，且不能含换行或空字符。"));
         return;
     }
     [self sendCommand:GXControlSetWiFiName payload:bytes completion:completion];
+}
+
+- (void)querySSIDPrefixWithCompletion:(GXBoardControlCompletion)completion {
+    [self sendQuery:GXControlGetWiFiName completion:completion];
 }
 
 - (void)setRotated180:(BOOL)rotated completion:(GXBoardControlCompletion)completion {
@@ -199,7 +241,7 @@ static NSData *GXControlFrame(uint8_t sequence, GXControlCommand command, NSData
     NSUInteger copies = reboot ? 1 : GXControlRequestCopies;
     // 同一操作的三份报文使用相同序号，从控制连接绑定的端口发出。
     for (NSUInteger index = 0; index < copies; index++) {
-        [_socket sendData:request withTimeout:GXControlSendTimeout tag:(long)requestID];
+        [_socket sendData:request toAddress:_commandAddress withTimeout:GXControlSendTimeout tag:(long)requestID];
     }
 
     __weak GXBoardControlClient *weakSelf = self;
@@ -236,9 +278,19 @@ static NSData *GXControlFrame(uint8_t sequence, GXControlCommand command, NSData
 
 - (void)udpSocket:(GCDAsyncUdpSocket *)socket didReceiveData:(NSData *)data
       fromAddress:(NSData *)address withFilterContext:(id)filterContext {
-    (void)address;
     (void)filterContext;
-    if (socket != _socket || !_completion || _command == GXControlRebootUART ||
+    if (socket != _socket || address.length < sizeof(struct sockaddr_in)) return;
+
+    struct sockaddr_in source;
+    memcpy(&source, address.bytes, sizeof(source));
+    if (source.sin_family != AF_INET || source.sin_addr.s_addr != _board.sin_addr.s_addr) return;
+    if (source.sin_port != _board.sin_port) {
+        if (self.isVehicleRXEnabled && ntohs(source.sin_port) == GXBoardVehicleUARTSourcePort && data.length > 0) {
+            if (self.vehicleRXHandler) self.vehicleRXHandler(data);
+        }
+        return;
+    }
+    if (!_completion || _command == GXControlRebootUART ||
         data.length <= GXControlFrameOverhead || data.length > GXControlMaxFrameBytes) return;
 
     const uint8_t *bytes = data.bytes;
@@ -249,6 +301,13 @@ static NSData *GXControlFrame(uint8_t sequence, GXControlCommand command, NSData
         bytes[data.length - 1] != GXControlChecksum(bytes, data.length)) return;
 
     const uint8_t *payload = bytes + GXControlPayloadOffset;
+    if (_command == GXControlGetWiFiName) {
+        // 前缀按 UTF-8 字节数解析，保留板端存储的下划线等分隔字符。
+        if (!GXControlValidSSIDPrefix(payload, length)) return;
+        NSString *prefix = [[NSString alloc] initWithBytes:payload length:length encoding:NSUTF8StringEncoding];
+        if (prefix) [self finishWithValue:prefix replyDatagram:data error:nil];
+        return;
+    }
     if (_command == GXControlGetBuildDate || _command == GXControlGetClientFlag) {
         if (_command == GXControlGetBuildDate && length != GXControlBuildDateBytes) return;
         for (NSUInteger index = 0; index < length; index++) {
@@ -272,6 +331,7 @@ static NSData *GXControlFrame(uint8_t sequence, GXControlCommand command, NSData
 - (void)udpSocketDidClose:(GCDAsyncUdpSocket *)socket withError:(NSError *)error {
     if (socket != _socket) return;
     _socket = nil;
+    self.vehicleRXEnabled = NO;
     NSError *reason = error ?: GXBoardControlError(GXBoardControlDisconnected, @"UDP 控制会话已关闭。");
     [self finishWithValue:nil replyDatagram:nil error:reason];
     if (self.connectionErrorHandler) self.connectionErrorHandler(reason);

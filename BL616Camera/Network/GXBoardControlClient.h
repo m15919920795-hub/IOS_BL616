@@ -23,11 +23,16 @@ typedef void (^GXBoardControlCompletion)(NSString * _Nullable value, NSData * _N
 @property(nonatomic, readonly, getter=isConnected) BOOL connected;
 @property(nonatomic, readonly) uint16_t localPort;
 @property(nonatomic, copy, nullable) void (^connectionErrorHandler)(NSError *error);
+@property(nonatomic, readonly) BOOL canEnableVehicleRX;
+@property(nonatomic, getter=isVehicleRXEnabled) BOOL vehicleRXEnabled;
+// 按接收顺序交付每个 UDP 报文的原始 UART 字节，供界面或小车协议解析器处理。
+@property(nonatomic, copy, nullable) void (^vehicleRXHandler)(NSData *data);
 
 - (BOOL)connectToHost:(NSString *)host remotePort:(uint16_t)remotePort localPort:(uint16_t)localPort
                error:(NSError * _Nullable * _Nullable)error;
 - (void)disconnect;
 - (void)setSSIDPrefix:(NSString *)prefix completion:(GXBoardControlCompletion)completion;
+- (void)querySSIDPrefixWithCompletion:(GXBoardControlCompletion)completion;
 - (void)setRotated180:(BOOL)rotated completion:(GXBoardControlCompletion)completion;
 - (void)queryRotationWithCompletion:(GXBoardControlCompletion)completion;
 - (void)queryBuildDateWithCompletion:(GXBoardControlCompletion)completion;

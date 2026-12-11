@@ -1,6 +1,8 @@
 #import <XCTest/XCTest.h>
+#import "CameraViewController.h"
 #import "GXBoardControlClient.h"
 #import "GXBoardControlViewController.h"
+#import "HBUDPClient.h"
 @import CocoaAsyncSocket;
 
 static NSData *GXTestByte(uint8_t value) {
@@ -53,6 +55,9 @@ static UIView *GXTestView(UIView *root, NSString *identifier) {
 @property(nonatomic) uint8_t sequence;
 @property(nonatomic) NSUInteger receivedCopies;
 @property(nonatomic) BOOL sendBadReplies;
+@property(nonatomic, strong) GCDAsyncUdpSocket *vehicleSender;
+@property(nonatomic, strong) NSData *vehicleTestAddress;
+@property(nonatomic, strong) XCTestExpectation *vehicleSubscribed;
 @end
 
 @implementation GXBoardControlClientTests
@@ -70,6 +75,8 @@ static UIView *GXTestView(UIView *root, NSString *identifier) {
 
 - (void)tearDown {
     [self.client disconnect];
+    self.client.vehicleRXHandler = nil;
+    [self.vehicleSender close];
     self.server.delegate = nil;
     [self.server close];
     [super tearDown];
@@ -97,6 +104,22 @@ static UIView *GXTestView(UIView *root, NSString *identifier) {
         [reply fulfill];
     }];
     [self waitForExpectations:@[self.received, reply] timeout:4];
+}
+
+- (void)testQueriesSSIDPrefixAsUTF8 {
+    self.sendBadReplies = YES;
+    for (NSString *prefix in @[@"WLCAR_", @"FPV-Drone-", @"车车车车车车车车A-"]) {
+        NSData *payload = [prefix dataUsingEncoding:NSUTF8StringEncoding];
+        [self expectCommand:0xa2 payload:GXTestByte(1) response:payload];
+        XCTestExpectation *reply = [self expectationWithDescription:@"获取保存的 Wi-Fi 前缀"];
+        [self.client querySSIDPrefixWithCompletion:^(NSString *value, NSData *replyDatagram, NSError *error) {
+            XCTAssertNil(error);
+            XCTAssertEqualObjects(value, prefix);
+            XCTAssertEqualObjects(replyDatagram, GXTestFrame(self.sequence, 0xa2, payload));
+            [reply fulfill];
+        }];
+        [self waitForExpectations:@[self.received, reply] timeout:4];
+    }
 }
 
 - (void)testRejectsInvalidSSIDPrefixesLocally {
@@ -267,6 +290,77 @@ static UIView *GXTestView(UIView *root, NSString *identifier) {
     XCTAssertTrue(called);
 }
 
+- (void)testRoutesVehicleRXBySourcePortBeforeParsingControlFrames {
+    [self.client disconnect];
+    [self expectClient:self.client toBindPort:GXBoardControlPort];
+    if (!self.client.isConnected) return;
+
+    self.vehicleSender = [[GCDAsyncUdpSocket alloc] initWithDelegate:nil delegateQueue:dispatch_get_main_queue()];
+    [self.vehicleSender setIPv6Enabled:NO];
+    NSError *error = nil;
+    XCTAssertTrue([self.vehicleSender bindToPort:7081 interface:@"127.0.0.1" error:&error], @"%@", error);
+    if (error) return;
+
+    self.vehicleSubscribed = [self expectationWithDescription:@"板端收到串口订阅"];
+    XCTestExpectation *subscription = self.vehicleSubscribed;
+    XCTestExpectation *receivedRaw = [self expectationWithDescription:@"串口字节从 7081 原样交付"];
+    XCTestExpectation *receivedReply = [self expectationWithDescription:@"控制查询仅由实际控制回包完成"];
+    [self expectCommand:0x00 payload:GXTestByte(1) response:GXTestByte(0)];
+    __weak GXBoardControlClientTests *weakSelf = self;
+    self.client.vehicleRXHandler = ^(NSData *data) {
+        GXBoardControlClientTests *test = weakSelf;
+        XCTAssertEqualObjects(data, GXTestFrame(test.sequence, 0x00, GXTestByte(1)));
+        NSData *reply = GXTestFrame(test.sequence, 0x00, GXTestByte(0));
+        [test.server sendData:reply toAddress:test.vehicleTestAddress withTimeout:1 tag:0];
+        [receivedRaw fulfill];
+    };
+
+    self.client.vehicleRXEnabled = YES;
+    XCTAssertTrue(self.client.isVehicleRXEnabled);
+    [self.client queryRotationWithCompletion:^(NSString *value, NSData *replyDatagram, NSError *replyError) {
+        XCTAssertNil(replyError);
+        XCTAssertEqualObjects(value, @"0°");
+        XCTAssertNotNil(replyDatagram);
+        [receivedReply fulfill];
+    }];
+    [self waitForExpectations:@[subscription, self.received, receivedRaw, receivedReply] timeout:4];
+}
+
+- (void)testBoardControlKeepsTheSamePreviewVisible {
+    CameraViewController *camera = [[CameraViewController alloc] init];
+    [camera loadViewIfNeeded];
+    camera.view.frame = CGRectMake(0, 0, 844, 390);
+    [camera.view layoutIfNeeded];
+    UIImageView *preview = (UIImageView *)GXTestView(camera.view, @"cameraPreview");
+    XCTAssertNotNil(preview);
+    CGFloat fullWidth = CGRectGetWidth(preview.frame);
+    XCTAssertGreaterThan(fullWidth, 0);
+    UIImage *image = [UIImage systemImageNamed:@"camera"];
+    preview.image = image;
+
+    [(UIButton *)GXTestView(camera.view, @"boardControl") sendActionsForControlEvents:UIControlEventTouchUpInside];
+    [camera.view layoutIfNeeded];
+    UIView *panel = GXTestView(camera.view, @"boardControlPage");
+    XCTAssertNotNil(panel);
+    XCTAssertNil(camera.presentedViewController);
+    XCTAssertFalse(panel.hidden);
+    XCTAssertEqual(GXTestView(camera.view, @"cameraPreview"), preview);
+    XCTAssertEqual(preview.image, image);
+    XCTAssertLessThan(CGRectGetMaxX(preview.frame), CGRectGetMinX(panel.frame));
+
+    HBUDPClient *stream = [[HBUDPClient alloc] init];
+    [(id<HBUDPClientDelegate>)camera client:stream didUpdateStatus:@{
+        @"state": @(HBClientStreaming), @"detail": @"正在图传", @"generation": @0
+    }];
+    XCTAssertFalse(panel.hidden);
+
+    [(UIButton *)GXTestView(panel, @"closeBoardControl") sendActionsForControlEvents:UIControlEventTouchUpInside];
+    [camera.view layoutIfNeeded];
+    XCTAssertTrue(panel.hidden);
+    XCTAssertEqualWithAccuracy(CGRectGetWidth(preview.frame), fullWidth, 0.5);
+    XCTAssertEqual(preview.image, image);
+}
+
 - (void)testControlPageUsesInlinePrefixAndIndependentSessionWithReplyLog {
     NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
     NSDictionary *saved = defaults.dictionaryRepresentation;
@@ -281,7 +375,7 @@ static UIView *GXTestView(UIView *root, NSString *identifier) {
         [[GXBoardControlViewController alloc] initWithHost:@"127.0.0.1" port:self.server.localPort];
     [page loadViewIfNeeded];
 
-    for (NSString *identifier in @[@"boardSSID", @"boardSetZero", @"boardSetHalf", @"boardQueryRotation",
+    for (NSString *identifier in @[@"boardSSID", @"boardQuerySSID", @"boardSetZero", @"boardSetHalf", @"boardQueryRotation",
                                    @"boardQueryBuildDate", @"boardQueryClientFlag", @"boardReboot"]) {
         XCTAssertTrue([GXTestView(page.view, identifier) isKindOfClass:UIButton.class]);
         UILabel *result = (UILabel *)GXTestView(page.view, [identifier stringByAppendingString:@"Result"]);
@@ -341,6 +435,18 @@ static UIView *GXTestView(UIView *root, NSString *identifier) {
     NSString *directionLog = [NSString stringWithFormat:@"%@\n%@", setLog, directionEntry];
     XCTAssertEqualObjects(log.text, directionLog);
 
+    NSString *savedPrefix = @"FPV-Drone-";
+    [self expectCommand:0xa2 payload:GXTestByte(1) response:GXTestASCII(savedPrefix)];
+    UILabel *currentPrefix = (UILabel *)GXTestView(page.view, @"boardQuerySSIDResult");
+    XCTestExpectation *prefixQueried = [[XCTNSPredicateExpectation alloc]
+        initWithPredicate:[NSPredicate predicateWithFormat:@"text == %@", savedPrefix] object:currentPrefix];
+    [(UIButton *)GXTestView(page.view, @"boardQuerySSID") sendActionsForControlEvents:UIControlEventTouchUpInside];
+    [self waitForExpectations:@[self.received, prefixQueried] timeout:4];
+    XCTAssertEqualObjects(((UITextField *)GXTestView(page.view, @"boardPrefixField")).text, prefix);
+    NSString *queryEntry = GXTestLogEntry(@"当前 Wi-Fi 前缀 FPV-Drone-", GXTestFrame(self.sequence, 0xa2, GXTestASCII(savedPrefix)));
+    NSString *queryLog = [NSString stringWithFormat:@"%@\n%@", directionLog, queryEntry];
+    XCTAssertEqualObjects(log.text, queryLog);
+
     NSString *flag = @"GX_W3200-V1.0_WL-V0.3.2";
     [self expectCommand:0x32 payload:GXTestByte(1) response:GXTestASCII(flag)];
     UILabel *flagResult = (UILabel *)GXTestView(page.view, @"boardQueryClientFlagResult");
@@ -353,7 +459,7 @@ static UIView *GXTestView(UIView *root, NSString *identifier) {
     XCTAssertEqualObjects(((UILabel *)GXTestView(page.view, @"boardQueryBuildDateResult")).text, @"");
     NSString *flagSummary = [@"客户标志 " stringByAppendingString:flag];
     NSString *flagEntry = GXTestLogEntry(flagSummary, GXTestFrame(self.sequence, 0x32, GXTestASCII(flag)));
-    NSString *expectedLog = [NSString stringWithFormat:@"%@\n%@", directionLog, flagEntry];
+    NSString *expectedLog = [NSString stringWithFormat:@"%@\n%@", queryLog, flagEntry];
     XCTAssertEqualObjects(log.text, expectedLog);
 
     self.expectedPayload = nil;
@@ -373,6 +479,12 @@ static UIView *GXTestView(UIView *root, NSString *identifier) {
 - (void)udpSocket:(GCDAsyncUdpSocket *)socket didReceiveData:(NSData *)data
       fromAddress:(NSData *)address withFilterContext:(id)filterContext {
     (void)filterContext;
+    if (self.vehicleSender && [data isEqualToData:GXTestASCII(@"GX_C_UartRx==1\n")]) {
+        [self.vehicleSubscribed fulfill];
+        self.vehicleSubscribed = nil;
+        return;
+    }
+    if (self.vehicleSender && [data isEqualToData:GXTestASCII(@"GX_C_UartRx==0\n")]) return;
     if (!self.expectedPayload) {
         XCTAssertEqualObjects(data, GXTestASCII(@"GX_C_RebootUart\n"));
         [self.received fulfill];
@@ -395,6 +507,12 @@ static UIView *GXTestView(UIView *root, NSString *identifier) {
     [self.received fulfill];
     if (self.receivedCopies != 3 || !self.responsePayload) return;
 
+    if (self.vehicleSender) {
+        self.vehicleTestAddress = address;
+        NSData *raw = GXTestFrame(self.sequence, self.expectedCommand, GXTestByte(1));
+        [self.vehicleSender sendData:raw toAddress:address withTimeout:1 tag:0];
+        return;
+    }
     if (self.sendBadReplies) {
         NSMutableData *wrong = [self.responsePayload mutableCopy];
         ((uint8_t *)wrong.mutableBytes)[0] ^= 1;
@@ -409,6 +527,12 @@ static UIView *GXTestView(UIView *root, NSString *identifier) {
         ((uint8_t *)wrongLength.mutableBytes)[4] ^= 1;
         ((uint8_t *)wrongLength.mutableBytes)[wrongLength.length - 1] ^= 1;
         [socket sendData:wrongLength toAddress:address withTimeout:1 tag:0];
+        if (self.expectedCommand == 0xa2) {
+            NSArray<NSData *> *invalidPrefixes = @[GXTestByte(0x80), GXTestByte(0), GXTestASCII(@"abcdefghijklmnopqrstuvwxyz-")];
+            for (NSData *prefix in invalidPrefixes) {
+                [socket sendData:GXTestFrame(self.sequence, 0xa2, prefix) toAddress:address withTimeout:1 tag:0];
+            }
+        }
     }
 
     NSData *reply = GXTestFrame(self.sequence, self.expectedCommand, self.responsePayload);
