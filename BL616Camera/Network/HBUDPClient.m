@@ -2,8 +2,24 @@
 #import "HBProtocol.h"
 @import CocoaAsyncSocket;
 #import <arpa/inet.h>
+#import <stdlib.h>
 
 static uint64_t HBNow(void) { return (uint64_t)(NSProcessInfo.processInfo.systemUptime * 1000.0); }
+
+static int HBCompareMilliseconds(const void *left, const void *right) {
+    uint64_t a = *(const uint64_t *)left, b = *(const uint64_t *)right;
+    return (a > b) - (a < b);
+}
+
+// 只在结算时排序，按最近秩取第 ceil(0.95 × N) 个样本。
+static uint64_t HBP95Milliseconds(NSMutableData *samples) {
+    NSUInteger count = samples.length / sizeof(uint64_t);
+    if (!count) return 0;
+    uint64_t *values = samples.mutableBytes;
+    qsort(values, count, sizeof(*values), HBCompareMilliseconds);
+    NSUInteger rank = (95 * count + 99) / 100;
+    return values[rank - 1];
+}
 
 @interface HBUDPClient () <GCDAsyncUdpSocketDelegate> {
     dispatch_queue_t _queue;
@@ -23,6 +39,9 @@ static uint64_t HBNow(void) { return (uint64_t)(NSProcessInfo.processInfo.system
     NSData *_pendingJPEG;
     uint64_t _pendingJPEGGeneration;
     BOOL _frameDeliveryScheduled;
+    uint64_t _windowStart, _droppedAtStart;
+    HBStreamReport _report;
+    NSMutableData *_intervals, *_assemblyTimes;
 }
 @end
 
@@ -31,6 +50,8 @@ static uint64_t HBNow(void) { return (uint64_t)(NSProcessInfo.processInfo.system
     if ((self = [super init])) {
         _queue = dispatch_queue_create("com.guanxukeji.bl616.udp", DISPATCH_QUEUE_SERIAL);
         _detail = @"未连接";
+        _intervals = [NSMutableData data];
+        _assemblyTimes = [NSMutableData data];
     }
     return self;
 }
@@ -44,7 +65,10 @@ static uint64_t HBNow(void) { return (uint64_t)(NSProcessInfo.processInfo.system
 
 - (void)publish:(NSString *)message {
     if (message) _detail = [message copy];
+    uint64_t elapsed = _windowStart ? HBNow() - _windowStart : 0;
+    uint64_t remaining = HBStatisticsWindowMs - MIN(elapsed, (uint64_t)HBStatisticsWindowMs);
     NSDictionary *status = @{@"state": @(_state), @"generation": @(_generation),
+        @"statisticsSecondsLeft": @((remaining + 999) / 1000),
         @"detail": _detail ?: @"", @"localPort": @(_localPort), @"packets": @(_packets),
         @"frames": @(_frames), @"invalid": @(_invalid), @"dropped": @(_dropped + _receiver.dropped),
         @"datagrams": @(_datagrams), @"receivedBytes": @(_receivedBytes),
@@ -53,7 +77,59 @@ static uint64_t HBNow(void) { return (uint64_t)(NSProcessInfo.processInfo.system
     dispatch_async(dispatch_get_main_queue(), ^{ [self.delegate client:self didUpdateStatus:status]; });
 }
 
+// 所有计数都在 UDP 串行队列内完成。主线程只接收已经结算的数值。
+- (void)finishWindowWithDuration:(uint64_t)duration {
+    _report.durationMs = duration;
+    _report.dropped = _receiver.dropped - _droppedAtStart;
+    _report.intervalP95Ms = HBP95Milliseconds(_intervals);
+    _report.assemblyP95Ms = HBP95Milliseconds(_assemblyTimes);
+    HBStreamReport snapshot = _report;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        id<HBUDPClientDelegate> delegate = self.delegate;
+        if ([delegate respondsToSelector:@selector(client:didCollectReport:)])
+            [delegate client:self didCollectReport:snapshot];
+    });
+    _report = (HBStreamReport){0};
+    _intervals.length = _assemblyTimes.length = 0;
+    _droppedAtStart = _receiver.dropped;
+}
+
+- (void)advanceStatisticsAt:(uint64_t)now {
+    // 固定窗口边界，避免定时器延迟累积。边界上收齐的帧属于下一段。
+    while (_windowStart && now - _windowStart >= HBStatisticsWindowMs) {
+        [self finishWindowWithDuration:HBStatisticsWindowMs];
+        _windowStart += HBStatisticsWindowMs;
+    }
+}
+
+- (void)recordFrame:(const HBFrame *)frame at:(uint64_t)now {
+    if (!_windowStart) {
+        // 与 Windows 采集一致，首帧只用于确定起点。跨窗口保留上一帧完成时间。
+        _windowStart = now;
+        _droppedAtStart = _receiver.dropped;
+        return;
+    }
+    uint64_t gap = now - _lastFrame;
+    uint64_t assembly = now - frame->created_ms;
+    [_intervals appendBytes:&gap length:sizeof(gap)];
+    [_assemblyTimes appendBytes:&assembly length:sizeof(assembly)];
+    _report.frames++;
+    _report.jpegBytes += frame->info.frame_size;
+    if (gap >= 45 && gap <= 55) _report.stableIntervals++;
+    if (gap > 100) _report.longIntervals++;
+}
+
 - (void)resetReceiver {
+    if (_windowStart) {
+        uint64_t now = HBNow();
+        [self advanceStatisticsAt:now];
+        // 停止、断开或超时时保留最后一段，避免远距离断流丢失记录。
+        if (now > _windowStart && (_report.frames || _receiver.dropped != _droppedAtStart || now - _windowStart >= 1000))
+            [self finishWindowWithDuration:now - _windowStart];
+        _windowStart = 0;
+        _report = (HBStreamReport){0};
+        _intervals.length = _assemblyTimes.length = 0;
+    }
     _dropped += _receiver.dropped;
     hb_receiver_reset(&_receiver);
 }
@@ -249,6 +325,7 @@ static uint64_t HBNow(void) { return (uint64_t)(NSProcessInfo.processInfo.system
             [self sendCommand:YES]; _lastStart = now;
         }
     }
+    [self advanceStatisticsAt:now];
     if (_state == HBClientStreaming && now - _lastFrame > 3000) {
         [self stopOnQueue:@"图像已超时，已请求停止；可重新开启图传"];
         return;
@@ -287,6 +364,7 @@ static uint64_t HBNow(void) { return (uint64_t)(NSProcessInfo.processInfo.system
     _packets++;
     HBFrame *frame = NULL;
     uint64_t now = HBNow();
+    [self advanceStatisticsAt:now];
     HBResult result = hb_receiver_feed(&_receiver, data.bytes, data.length, now, &frame);
     if (_receiver.evicted.sequence) {
         HBFrame evicted = {0}; evicted.info = _receiver.evicted; evicted.status = HB_ACK_DROP;
@@ -304,7 +382,8 @@ static uint64_t HBNow(void) { return (uint64_t)(NSProcessInfo.processInfo.system
     [self sendDueAcksAt:now];
     if (fragment.sequence <= _lastDelivered) { hb_frame_release_payload(frame); return; }
     _lastDelivered = fragment.sequence;
-    _lastFrame = HBNow();
+    [self recordFrame:frame at:now];
+    _lastFrame = now;
     _frames++;
     NSData *jpeg = [NSData dataWithBytes:frame->bytes length:frame->info.frame_size];
     hb_frame_release_payload(frame);

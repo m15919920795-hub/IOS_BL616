@@ -5,11 +5,20 @@ typedef NS_ENUM(NSInteger, HBClientState) {
     HBClientDisconnected, HBClientConnecting, HBClientReady,
     HBClientStarting, HBClientStreaming, HBClientStopping, HBClientDisconnecting
 };
+// 以收齐 JPEG 的时间为准，统计与预览解码、屏幕刷新相互独立。
+enum { HBStatisticsWindowMs = 30000 };
+typedef struct {
+    uint64_t durationMs, frames, dropped, jpegBytes;
+    uint64_t stableIntervals, longIntervals, intervalP95Ms, assemblyP95Ms;
+} HBStreamReport;
+
 @class HBUDPClient;
 @protocol HBUDPClientDelegate <NSObject>
 /* All delegate callbacks run on the main queue. */
 - (void)client:(HBUDPClient *)client didUpdateStatus:(NSDictionary<NSString *, id> *)status;
 - (void)client:(HBUDPClient *)client didReceiveJPEG:(NSData *)jpeg generation:(uint64_t)generation;
+@optional
+- (void)client:(HBUDPClient *)client didCollectReport:(HBStreamReport)report;
 @end
 
 @interface HBUDPClient : NSObject

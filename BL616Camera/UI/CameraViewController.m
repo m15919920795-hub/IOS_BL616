@@ -26,6 +26,12 @@ typedef NS_ENUM(NSUInteger, GXCameraPanel) {
     UIVisualEffectView *_controlsPanel;
     GXCameraPanel _visiblePanel;
     UILabel *_status;
+    UIStackView *_statisticsPanel;
+    UILabel *_statisticsCountdown;
+    UITextView *_statisticsLog;
+    UIButton *_copyStatistics, *_clearStatistics;
+    NSMutableArray<NSString *> *_statisticsEntries;
+    BOOL _statisticsVisible;
     HBClientState _clientState;
     uint64_t _generation;
 }
@@ -149,14 +155,19 @@ typedef NS_ENUM(NSUInteger, GXCameraPanel) {
     UIButton *boardControl = [self overlayButton:@"摄像板控制" icon:@"gearshape"
                                           action:@selector(openBoardControl)];
     boardControl.accessibilityIdentifier = @"boardControl";
-    _previewControls = [[UIStackView alloc] initWithArrangedSubviews:@[streamControls, boardControl]];
+    UIButton *statistics = [self overlayButton:@"图传统计" icon:@"chart.bar"
+                                        action:@selector(toggleStatistics)];
+    statistics.accessibilityIdentifier = @"streamStatistics";
+    _previewControls = [[UIStackView alloc] initWithArrangedSubviews:@[streamControls, boardControl, statistics]];
     _previewControls.spacing = 8;
     _previewControls.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:_previewControls];
     [NSLayoutConstraint activateConstraints:@[
         [_previewControls.topAnchor constraintEqualToAnchor:safe.topAnchor constant:8],
+        [_previewControls.leadingAnchor constraintGreaterThanOrEqualToAnchor:safe.leadingAnchor constant:8],
         [_previewControls.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-12]
     ]];
+    [self setupStatisticsPanel];
     _client = [[HBUDPClient alloc] init];
     _client.delegate = self;
     [self updateControls:HBClientDisconnected];
@@ -185,6 +196,7 @@ typedef NS_ENUM(NSUInteger, GXCameraPanel) {
     _visiblePanel = panel;
     _controlsPanel.hidden = panel != GXCameraPanelStream;
     _previewControls.hidden = panel != GXCameraPanelNone;
+    _statisticsPanel.hidden = !_statisticsVisible || panel != GXCameraPanelNone;
     [_boardControlPage setPanelVisible:panel == GXCameraPanelBoard];
     [self setNeedsUpdateOfHomeIndicatorAutoHidden];
 }
@@ -253,6 +265,114 @@ typedef NS_ENUM(NSUInteger, GXCameraPanel) {
 - (void)stopTapped { [_client stopVideo]; }
 - (void)hideKeyboard { [self.view endEditing:YES]; }
 
+// 统计面板只覆盖画面右侧。收起或切换控制面板时，接收队列继续统计。
+- (void)setupStatisticsPanel {
+    _statisticsEntries = [NSMutableArray array];
+    _statisticsCountdown = [self label:@"等待图传" size:14];
+    _statisticsCountdown.font = [UIFont monospacedDigitSystemFontOfSize:14 weight:UIFontWeightSemibold];
+    _statisticsCountdown.numberOfLines = 1;
+    _statisticsCountdown.adjustsFontSizeToFitWidth = YES;
+    _copyStatistics = [UIButton buttonWithType:UIButtonTypeSystem];
+    [_copyStatistics setTitle:@"复制全部" forState:UIControlStateNormal];
+    [_copyStatistics addTarget:self action:@selector(copyStatistics) forControlEvents:UIControlEventTouchUpInside];
+    _clearStatistics = [UIButton buttonWithType:UIButtonTypeSystem];
+    [_clearStatistics setTitle:@"清空" forState:UIControlStateNormal];
+    [_clearStatistics addTarget:self action:@selector(clearStatistics) forControlEvents:UIControlEventTouchUpInside];
+    UIButton *close = [UIButton buttonWithType:UIButtonTypeSystem];
+    [close setImage:[UIImage systemImageNamed:@"xmark"] forState:UIControlStateNormal];
+    close.accessibilityLabel = @"收起图传统计";
+    [close addTarget:self action:@selector(toggleStatistics) forControlEvents:UIControlEventTouchUpInside];
+    for (UIButton *button in @[_copyStatistics, _clearStatistics, close]) {
+        button.tintColor = UIColor.systemTealColor;
+        [button.widthAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
+        [button setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    }
+    UIStackView *toolbar = [[UIStackView alloc] initWithArrangedSubviews:
+                            @[_statisticsCountdown, _copyStatistics, _clearStatistics, close]];
+    toolbar.spacing = 6;
+    [toolbar.heightAnchor constraintEqualToConstant:44].active = YES;
+    _statisticsLog = [[UITextView alloc] init];
+    _statisticsLog.accessibilityIdentifier = @"streamStatisticsLog";
+    _statisticsLog.accessibilityLabel = @"图传统计记录";
+    _statisticsLog.editable = NO;
+    _statisticsLog.selectable = YES;
+    _statisticsLog.backgroundColor = UIColor.clearColor;
+    _statisticsLog.font = [UIFont monospacedDigitSystemFontOfSize:14 weight:UIFontWeightRegular];
+    _statisticsLog.textColor = UIColor.whiteColor;
+    _statisticsLog.textContainerInset = UIEdgeInsetsMake(0, 0, 8, 0);
+    _statisticsLog.textContainer.lineFragmentPadding = 0;
+    _statisticsLog.indicatorStyle = UIScrollViewIndicatorStyleWhite;
+
+    _statisticsPanel = [[UIStackView alloc] initWithArrangedSubviews:@[toolbar, _statisticsLog]];
+    _statisticsPanel.axis = UILayoutConstraintAxisVertical;
+    _statisticsPanel.translatesAutoresizingMaskIntoConstraints = NO;
+    _statisticsPanel.layoutMarginsRelativeArrangement = YES;
+    _statisticsPanel.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(0, 12, 6, 10);
+    _statisticsPanel.backgroundColor = [UIColor colorWithWhite:0.04 alpha:0.78];
+    _statisticsPanel.layer.cornerRadius = 14;
+    _statisticsPanel.hidden = YES;
+    [self.view addSubview:_statisticsPanel];
+    UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
+    NSLayoutConstraint *height = [_statisticsPanel.heightAnchor constraintEqualToConstant:244];
+    height.priority = UILayoutPriorityDefaultHigh;
+    [NSLayoutConstraint activateConstraints:@[
+        [_statisticsPanel.topAnchor constraintEqualToAnchor:_previewControls.bottomAnchor constant:8],
+        [_statisticsPanel.trailingAnchor constraintEqualToAnchor:_previewControls.trailingAnchor],
+        [_statisticsPanel.widthAnchor constraintEqualToConstant:350],
+        [_statisticsPanel.bottomAnchor constraintLessThanOrEqualToAnchor:safe.bottomAnchor constant:-8],
+        height
+    ]];
+    [self clearStatistics];
+}
+
+- (void)toggleStatistics {
+    _statisticsVisible = !_statisticsVisible;
+    _statisticsPanel.hidden = !_statisticsVisible;
+    if (_statisticsVisible) [_statisticsLog setContentOffset:CGPointZero animated:NO];
+}
+
+- (void)copyStatistics {
+    if (_statisticsEntries.count) UIPasteboard.generalPasteboard.string = _statisticsLog.text;
+}
+
+- (void)clearStatistics {
+    [_statisticsEntries removeAllObjects];
+    _copyStatistics.enabled = _clearStatistics.enabled = NO;
+    _statisticsLog.text = @"出图后每 30 秒记录一次，最新记录在最上方。\n收起面板不影响统计。";
+}
+
+- (void)client:(HBUDPClient *)client didCollectReport:(HBStreamReport)report {
+    if (client != _client || !report.durationMs) return;
+    NSDateFormatter *clock = [[NSDateFormatter alloc] init];
+    clock.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
+    clock.dateFormat = @"HH:mm:ss";
+    NSString *duration = report.durationMs == HBStatisticsWindowMs ? @"30 秒" :
+        [NSString stringWithFormat:@"末段 %.2f 秒", report.durationMs / 1000.0];
+    NSMutableString *entry = [NSMutableString stringWithFormat:@"%@  ·  %@  ·  平均 %.2f FPS\n",
+        [clock stringFromDate:NSDate.date], duration, report.frames * 1000.0 / report.durationMs];
+    [entry appendFormat:@"完整 %llu 帧   丢帧 %llu   超过 100 ms  %llu 次\n",
+        (unsigned long long)report.frames, (unsigned long long)report.dropped,
+        (unsigned long long)report.longIntervals];
+    if (report.frames) {
+        [entry appendFormat:@"间隔稳定率 (45–55 ms)  %.2f%%\n帧间隔 P95  %llu ms   组帧 P95  %llu ms\n平均单帧  %.0f B",
+            100.0 * report.stableIntervals / report.frames, (unsigned long long)report.intervalP95Ms,
+            (unsigned long long)report.assemblyP95Ms, (double)report.jpegBytes / report.frames];
+    } else {
+        [entry appendString:@"本段未收齐图像，暂无间隔和大小数据"];
+    }
+    // 保留最近 120 段，避免长时间测试使文本和布局开销无限增长。
+    [_statisticsEntries insertObject:entry atIndex:0];
+    if (_statisticsEntries.count > 120) [_statisticsEntries removeLastObject];
+    // 翻看旧记录时保留阅读位置，在顶部时跟随最新一段。
+    CGFloat offset = _statisticsLog.contentOffset.y;
+    CGFloat oldHeight = _statisticsLog.contentSize.height;
+    _statisticsLog.text = [_statisticsEntries componentsJoinedByString:@"\n\n"];
+    [_statisticsLog layoutIfNeeded];
+    CGFloat newOffset = offset > 1 ? MAX(0, offset + _statisticsLog.contentSize.height - oldHeight) : 0;
+    [_statisticsLog setContentOffset:CGPointMake(0, newOffset) animated:NO];
+    _copyStatistics.enabled = _clearStatistics.enabled = YES;
+}
+
 - (void)openBoardControl {
     if (!_boardControlPage) {
         NSString *host = [(_host.text ?: @"") stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
@@ -305,6 +425,9 @@ typedef NS_ENUM(NSUInteger, GXCameraPanel) {
     _clientState = [status[@"state"] integerValue];
     [self updateControls:_clientState];
     _status.text = status[@"detail"];
+    _statisticsCountdown.text = _clientState == HBClientStreaming ?
+        [NSString stringWithFormat:@"%@ 秒后刷新", status[@"statisticsSecondsLeft"]] :
+        (_clientState == HBClientStarting ? @"等待首帧" : @"图传未开启");
     if (_clientState == HBClientStreaming && previousState != HBClientStreaming) {
         if (_visiblePanel == GXCameraPanelStream) [self setVisiblePanel:GXCameraPanelNone];
     } else if ((_clientState == HBClientDisconnected && previousState != HBClientDisconnected) ||
