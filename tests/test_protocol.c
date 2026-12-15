@@ -65,6 +65,64 @@ static void reassembly(void) {
     hb_receiver_reset(&r);
 }
 
+static void ack_timing(void) {
+    HBReceiver r = {0};
+    HBFrame *f, *old;
+    uint8_t p[1080];
+
+    // 尾片先于中间片到达。重发尾片不触发连续 PARTIAL，收齐后立刻确认。
+    size_t n = packet(p,1,2500,0);
+    assert(hb_receiver_feed(&r,p,n,0,&f) == HB_STORED);
+    assert(!hb_frame_take_ack(&r,f,0));
+    n = packet(p,1,2500,2);
+    assert(hb_receiver_feed(&r,p,n,2,&f) == HB_STORED);
+    assert(hb_frame_take_ack(&r,f,2) && f->bitmap[0] == 5);
+    assert(hb_receiver_feed(&r,p,n,10,&f) == HB_DUPLICATE);
+    assert(!hb_frame_take_ack(&r,f,13) && hb_frame_take_ack(&r,f,14));
+    n = packet(p,1,2500,1);
+    assert(hb_receiver_feed(&r,p,n,15,&f) == HB_COMPLETE);
+    assert(hb_frame_take_ack(&r,f,15) && !hb_frame_take_ack(&r,f,35));
+    hb_frame_release_payload(f);
+    assert(hb_receiver_feed(&r,p,n,40,&f) == HB_DUPLICATE);
+    assert(hb_frame_take_ack(&r,f,40) && f->status == HB_ACK_COMPLETE);
+    assert(!hb_frame_take_ack(&r,f,119) && hb_frame_take_ack(&r,f,120));
+    old = f;
+
+    // 只有新分片更新空闲时间，新帧开始后不再定时确认旧帧。
+    n = packet(p,2,2500,0);
+    assert(hb_receiver_feed(&r,p,n,190,&f) == HB_STORED);
+    n = packet(p,2,2500,1);
+    assert(hb_receiver_feed(&r,p,n,198,&f) == HB_STORED);
+    assert(hb_receiver_feed(&r,p,n,205,&f) == HB_DUPLICATE);
+    assert(!hb_frame_take_ack(&r,old,205));
+    assert(!hb_frame_take_ack(&r,f,209) && hb_frame_take_ack(&r,f,210));
+    assert(f->bitmap[0] == 3 && !hb_frame_take_ack(&r,f,221) && hb_frame_take_ack(&r,f,222));
+    old = f;
+    n = packet(p,4,600,0);
+    assert(hb_receiver_feed(&r,p,n,223,&f) == HB_COMPLETE);
+    assert(hb_frame_take_ack(&r,f,223));
+    assert(hb_frame_take_ack(&r,old,223) && old->status == HB_ACK_DROP && !old->bytes);
+    assert(!hb_frame_take_ack(&r,old,310));
+    n = packet(p,3,600,0);
+    assert(hb_receiver_feed(&r,p,n,311,&f) == HB_OLD);
+
+    // 截止时间到达时即使先收到尾片，也只回复 DROP。
+    n = packet(p,5,1400,0);
+    assert(hb_receiver_feed(&r,p,n,320,&f) == HB_STORED);
+    n = packet(p,5,1400,1);
+    assert(hb_receiver_feed(&r,p,n,420,&f) == HB_DUPLICATE);
+    assert(hb_frame_take_ack(&r,f,420) && f->status == HB_ACK_DROP && r.dropped == 2);
+    assert(!hb_frame_take_ack(&r,f,499) && hb_frame_take_ack(&r,f,500));
+    hb_receiver_reset(&r);
+    for (unsigned seq = 1; seq <= 5; seq++) {
+        n = packet(p,seq,1400,0);
+        assert(hb_receiver_feed(&r,p,n,seq,&f) == HB_STORED);
+    }
+    assert(r.evicted.sequence == 1 && r.dropped == 1);
+    assert(hb_frame_take_ack(&r,f,105) && f->status == HB_ACK_DROP);
+    hb_receiver_reset(&r);
+}
+
 static void boundaries(void) {
     uint8_t p[1080]; HBFragment f; HBReceiver r = {0}; HBFrame *frame;
     size_t n = packet(p,UINT64_C(0x0102030405060708),2049,2);
@@ -92,7 +150,7 @@ static void boundaries(void) {
     hb_receiver_reset(&r);
 }
 int main(void) {
-    commands_and_ack(); reassembly(); boundaries();
+    commands_and_ack(); reassembly(); ack_timing(); boundaries();
     puts("HiBooster wire / reassembly / malformed input tests passed");
     return 0;
 }

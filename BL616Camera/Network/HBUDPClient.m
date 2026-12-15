@@ -46,11 +46,16 @@ static uint64_t HBNow(void) { return (uint64_t)(NSProcessInfo.processInfo.system
     if (message) _detail = [message copy];
     NSDictionary *status = @{@"state": @(_state), @"generation": @(_generation),
         @"detail": _detail ?: @"", @"localPort": @(_localPort), @"packets": @(_packets),
-        @"frames": @(_frames), @"invalid": @(_invalid), @"dropped": @(_dropped),
+        @"frames": @(_frames), @"invalid": @(_invalid), @"dropped": @(_dropped + _receiver.dropped),
         @"datagrams": @(_datagrams), @"receivedBytes": @(_receivedBytes),
         @"lastSource": _lastSource ?: @"—", @"firstPacket": _firstPacket ?: @"—"};
     _lastPublished = HBNow();
     dispatch_async(dispatch_get_main_queue(), ^{ [self.delegate client:self didUpdateStatus:status]; });
+}
+
+- (void)resetReceiver {
+    _dropped += _receiver.dropped;
+    hb_receiver_reset(&_receiver);
 }
 
 - (void)closeSocket {
@@ -60,7 +65,7 @@ static uint64_t HBNow(void) { return (uint64_t)(NSProcessInfo.processInfo.system
     _commandAddress = nil;
     _deviceHost = nil;
     if (_timer) { dispatch_source_cancel(_timer); _timer = nil; }
-    hb_receiver_reset(&_receiver);
+    [self resetReceiver];
     _pendingJPEG = nil;
     _localPort = 0;
 }
@@ -115,6 +120,13 @@ static uint64_t HBNow(void) { return (uint64_t)(NSProcessInfo.processInfo.system
     });
 }
 
+// 只在图传期间高频检查补片期限，连接空闲时降低唤醒频率。
+- (void)setVideoTimerActive:(BOOL)active {
+    uint64_t interval = (active ? 3 : 20) * NSEC_PER_MSEC;
+    dispatch_source_set_timer(_timer, dispatch_time(DISPATCH_TIME_NOW, interval),
+                              interval, active ? 0 : 2 * NSEC_PER_MSEC);
+}
+
 - (void)beginSession {
     NSError *error = nil;
     if (![_socket beginReceiving:&error]) { [self fail:error.localizedDescription]; return; }
@@ -122,8 +134,7 @@ static uint64_t HBNow(void) { return (uint64_t)(NSProcessInfo.processInfo.system
     _state = HBClientReady;
     [self publish:@"UDP 会话就绪；尚未验证设备在线"];
     _timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, _queue);
-    dispatch_source_set_timer(_timer, dispatch_time(DISPATCH_TIME_NOW, 20 * NSEC_PER_MSEC),
-                             20 * NSEC_PER_MSEC, 2 * NSEC_PER_MSEC);
+    [self setVideoTimerActive:NO];
     __weak HBUDPClient *weakSelf = self;
     dispatch_source_set_event_handler(_timer, ^{ [weakSelf tick]; });
     dispatch_resume(_timer);
@@ -133,7 +144,7 @@ static uint64_t HBNow(void) { return (uint64_t)(NSProcessInfo.processInfo.system
     dispatch_async(_queue, ^{
         if (self->_state != HBClientReady) return;
         self->_generation++;
-        hb_receiver_reset(&self->_receiver);
+        [self resetReceiver];
         self->_pendingJPEG = nil;
         self->_lastDelivered = 0;
         self->_seenFirstFragment = NO;
@@ -143,6 +154,7 @@ static uint64_t HBNow(void) { return (uint64_t)(NSProcessInfo.processInfo.system
         self->_startAt = HBNow() + 150;
         self->_startDeadline = self->_startAt + 5000;
         self->_state = HBClientStarting;
+        [self setVideoTimerActive:YES];
         /* Clear an abandoned sender session before START; retain this source port. */
         [self sendCommand:NO];
         [self sendCommand:NO];
@@ -153,8 +165,9 @@ static uint64_t HBNow(void) { return (uint64_t)(NSProcessInfo.processInfo.system
 - (void)stopOnQueue:(NSString *)message {
     _generation++;
     _state = HBClientStopping;
+    [self setVideoTimerActive:NO];
     [self sendCommand:NO]; [self sendCommand:NO]; [self sendCommand:NO];
-    hb_receiver_reset(&_receiver);
+    [self resetReceiver];
     _pendingJPEG = nil;
     _stopUntil = HBNow() + 200;
     [self publish:message];
@@ -172,7 +185,7 @@ static uint64_t HBNow(void) { return (uint64_t)(NSProcessInfo.processInfo.system
         if (self->_state == HBClientDisconnected || self->_state == HBClientDisconnecting) return;
         self->_generation++;
         if (self->_timer) { dispatch_source_cancel(self->_timer); self->_timer = nil; }
-        hb_receiver_reset(&self->_receiver);
+        [self resetReceiver];
         self->_pendingJPEG = nil;
         self->_state = HBClientDisconnecting;
         [self publish:@"正在关闭 UDP；已清理本地画面和队列"];
@@ -193,6 +206,13 @@ static uint64_t HBNow(void) { return (uint64_t)(NSProcessInfo.processInfo.system
                                  frame->bitmap, frame->info.count);
     if (length) [_socket sendData:[NSData dataWithBytes:bytes length:length] toAddress:_commandAddress
                      withTimeout:0.3 tag:3];
+}
+
+- (void)sendDueAcksAt:(uint64_t)now {
+    for (unsigned i = 0; i < HB_FRAME_SLOTS; i++) {
+        HBFrame *frame = &_receiver.frames[i];
+        if (hb_frame_take_ack(&_receiver, frame, now)) [self ackFrame:frame];
+    }
 }
 
 - (void)deliverJPEG:(NSData *)jpeg {
@@ -234,15 +254,7 @@ static uint64_t HBNow(void) { return (uint64_t)(NSProcessInfo.processInfo.system
         return;
     }
     if ((_state == HBClientStarting && _seenFirstFragment) || _state == HBClientStreaming) {
-        unsigned partialBefore = 0, partialAfter = 0;
-        for (unsigned i = 0; i < HB_FRAME_SLOTS; i++)
-            if (_receiver.frames[i].used && _receiver.frames[i].status == HB_ACK_PARTIAL) partialBefore++;
-        hb_receiver_expire(&_receiver, now);
-        for (unsigned i = 0; i < HB_FRAME_SLOTS; i++)
-            if (_receiver.frames[i].used && _receiver.frames[i].status == HB_ACK_PARTIAL) partialAfter++;
-        _dropped += partialBefore - partialAfter;
-        for (unsigned i = 0; i < HB_FRAME_SLOTS; i++)
-            if (_receiver.frames[i].used) [self ackFrame:&_receiver.frames[i]];
+        [self sendDueAcksAt:now];
     }
     if (_state == HBClientStopping && now >= _stopUntil) {
         _state = HBClientReady;
@@ -274,15 +286,22 @@ static uint64_t HBNow(void) { return (uint64_t)(NSProcessInfo.processInfo.system
     _seenFirstFragment = YES;
     _packets++;
     HBFrame *frame = NULL;
-    HBResult result = hb_receiver_feed(&_receiver, data.bytes, data.length, HBNow(), &frame);
+    uint64_t now = HBNow();
+    HBResult result = hb_receiver_feed(&_receiver, data.bytes, data.length, now, &frame);
+    if (_receiver.evicted.sequence) {
+        HBFrame evicted = {0}; evicted.info = _receiver.evicted; evicted.status = HB_ACK_DROP;
+        [self ackFrame:&evicted];
+    }
     if (result == HB_OLD || result == HB_NO_MEMORY) {
         HBFrame dropped = {0}; dropped.info = fragment; dropped.status = HB_ACK_DROP;
-        [self ackFrame:&dropped]; _dropped++;
+        [self ackFrame:&dropped];
+        if (result == HB_NO_MEMORY) _dropped++;
         return;
     }
     if (result == HB_INVALID) { _invalid++; return; }
-    if (result == HB_COMPLETE || (result == HB_DUPLICATE && frame->status != HB_ACK_PARTIAL)) [self ackFrame:frame];
+    if (hb_frame_take_ack(&_receiver, frame, now)) [self ackFrame:frame];
     if (result != HB_COMPLETE) return;
+    [self sendDueAcksAt:now];
     if (fragment.sequence <= _lastDelivered) { hb_frame_release_payload(frame); return; }
     _lastDelivered = fragment.sequence;
     _lastFrame = HBNow();

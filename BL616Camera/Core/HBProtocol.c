@@ -74,11 +74,24 @@ void hb_receiver_reset(HBReceiver *r) {
     memset(r, 0, sizeof(*r));
 }
 
+static void drop_if_obsolete(HBReceiver *r, HBFrame *frame, uint64_t now) {
+    if (!frame->used || frame->status != HB_ACK_PARTIAL) return;
+    // 避免迟到的尾片让过期图像重新进入显示队列。
+    if (frame->info.sequence >= r->newest_complete &&
+        (now < frame->created_ms || now - frame->created_ms < HB_FRAME_TIMEOUT_MS)) return;
+    frame->status = HB_ACK_DROP;
+    frame->terminal_pending = true;
+    hb_frame_release_payload(frame);
+    r->dropped++;
+}
+
 HBResult hb_receiver_feed(HBReceiver *r, const uint8_t *data, size_t size,
                           uint64_t now, HBFrame **out) {
     if (out) *out = NULL;
     HBFragment f;
-    if (!r || !out || !hb_parse_fragment(data, size, &f)) return HB_INVALID;
+    if (!r || !out) return HB_INVALID;
+    r->evicted.sequence = 0;
+    if (!hb_parse_fragment(data, size, &f)) return HB_INVALID;
     if (f.sequence <= r->retired_through) return HB_OLD;
     HBFrame *slot = NULL, *oldest = NULL;
     for (unsigned i = 0; i < HB_FRAME_SLOTS; i++) {
@@ -92,10 +105,16 @@ HBResult hb_receiver_feed(HBReceiver *r, const uint8_t *data, size_t size,
         if (a->frame_size != f.frame_size || a->count != f.count || a->width != f.width ||
             a->height != f.height || a->quality != f.quality) return HB_INVALID;
     } else {
+        // 已缓存的终态仍可重发确认，首次迟到的旧帧不再分配 JPEG 缓冲。
+        if (f.sequence < r->newest_complete) return HB_OLD;
         if (!slot) {
             if (f.sequence < oldest->info.sequence) return HB_OLD;
             slot = oldest;
             r->retired_through = slot->info.sequence;
+            if (slot->status == HB_ACK_PARTIAL) {
+                r->evicted = slot->info;
+                r->dropped++;
+            }
             hb_frame_release_payload(slot);
         }
         memset(slot, 0, sizeof(*slot));
@@ -105,23 +124,47 @@ HBResult hb_receiver_feed(HBReceiver *r, const uint8_t *data, size_t size,
         slot->created_ms = now; slot->status = HB_ACK_PARTIAL;
     }
     *out = slot;
-    if (slot->status != HB_ACK_PARTIAL || (slot->bitmap[f.index / 8] & (1u << (f.index % 8))))
+    if (f.sequence > r->newest_fragment) r->newest_fragment = f.sequence;
+    drop_if_obsolete(r, slot, now);
+    if (slot->status != HB_ACK_PARTIAL) {
+        slot->terminal_pending = true;
         return HB_DUPLICATE;
+    }
+    if (slot->bitmap[f.index / 8] & (1u << (f.index % 8))) return HB_DUPLICATE;
     memcpy(slot->bytes + (size_t)f.index * HB_FRAGMENT_SIZE, f.payload, f.payload_size);
     slot->bitmap[f.index / 8] |= (uint8_t)(1u << (f.index % 8));
     slot->received++;
-    if (slot->received == f.count) { slot->status = HB_ACK_COMPLETE; return HB_COMPLETE; }
+    if (slot->received == f.count) {
+        slot->status = HB_ACK_COMPLETE;
+        slot->terminal_pending = true;
+        r->newest_complete = f.sequence;
+        hb_receiver_expire(r, now);
+        return HB_COMPLETE;
+    }
+    // 尾片到达仍有空洞时立即请求。已请求过的帧保持补片间隔，重复包不推迟反馈。
+    if (!slot->partial_sent)
+        slot->next_ack_ms = f.index == f.count - 1 ? now : now + HB_PARTIAL_RETRY_MS;
     return HB_STORED;
 }
 
 void hb_receiver_expire(HBReceiver *r, uint64_t now) {
     if (!r) return;
-    for (unsigned i = 0; i < HB_FRAME_SLOTS; i++) {
-        HBFrame *f = &r->frames[i];
-        if (f->used && f->status == HB_ACK_PARTIAL && now >= f->created_ms &&
-            now - f->created_ms > HB_FRAME_TIMEOUT_MS) {
-            f->status = HB_ACK_DROP;
-            hb_frame_release_payload(f);
-        }
+    for (unsigned i = 0; i < HB_FRAME_SLOTS; i++) drop_if_obsolete(r, &r->frames[i], now);
+}
+
+bool hb_frame_take_ack(HBReceiver *r, HBFrame *frame, uint64_t now) {
+    if (!r || !frame || !frame->used) return false;
+    drop_if_obsolete(r, frame, now);
+    if (frame->status == HB_ACK_PARTIAL) {
+        if (now < frame->next_ack_ms) return false;
+        frame->partial_sent = true;
+        frame->next_ack_ms = now + HB_PARTIAL_RETRY_MS;
+    } else {
+        // 仅在最新帧结束后迟迟未见下一帧时定时重发终态。
+        if (!frame->terminal_pending &&
+            (frame->info.sequence != r->newest_fragment || now < frame->next_ack_ms)) return false;
+        frame->terminal_pending = false;
+        frame->next_ack_ms = now + HB_ADVANCE_RETRY_MS;
     }
+    return true;
 }
