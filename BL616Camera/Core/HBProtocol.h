@@ -33,6 +33,9 @@ typedef struct {
     uint32_t received;
     uint64_t created_ms, next_ack_ms;
     bool partial_sent, terminal_pending;
+    // 保存首次请求时的接收位图，诊断迟到分片。重复确认不重复计入收齐帧数。
+    bool terminal_logged;
+    uint8_t first_request_bitmap[HB_BITMAP_SIZE];
     HBAckStatus status;
 } HBFrame;
 
@@ -51,6 +54,11 @@ HBResult hb_receiver_feed(HBReceiver *receiver, const uint8_t *data, size_t size
 void hb_receiver_expire(HBReceiver *receiver, uint64_t now_ms);
 // 收包后和定时检查时调用。返回 true 时立即发送该帧当前的 ACK。
 bool hb_frame_take_ack(HBReceiver *receiver, HBFrame *frame, uint64_t now_ms);
+// 位图从 0 开始编号，最后一个字节的填充位不计入缺片。
+enum { HB_INDEX_TEXT_SIZE = 4 * HB_MAX_FRAGMENTS + 1 };
+void hb_fragment_ranges(char out[HB_INDEX_TEXT_SIZE], const uint8_t *bitmap, uint32_t count, bool received);
+// 序号由板端给出。首片之前无法推算下一帧，返回 0。
+uint64_t hb_expected_sequence(const HBReceiver *receiver);
 /* After copying a completed JPEG, keep the COMPLETE tombstone for retransmits. */
 void hb_frame_release_payload(HBFrame *frame);
 

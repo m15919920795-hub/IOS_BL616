@@ -1,5 +1,6 @@
 #include "HBProtocol.h"
 #include <stdlib.h>
+#include <stdio.h>
 #include <string.h>
 
 static uint16_t le16(const uint8_t *p) { return (uint16_t)(p[0] | ((uint16_t)p[1] << 8)); }
@@ -157,6 +158,8 @@ bool hb_frame_take_ack(HBReceiver *r, HBFrame *frame, uint64_t now) {
     drop_if_obsolete(r, frame, now);
     if (frame->status == HB_ACK_PARTIAL) {
         if (now < frame->next_ack_ms) return false;
+        if (!frame->partial_sent)
+            memcpy(frame->first_request_bitmap, frame->bitmap, sizeof(frame->bitmap));
         frame->partial_sent = true;
         frame->next_ack_ms = now + HB_PARTIAL_RETRY_MS;
     } else {
@@ -167,4 +170,37 @@ bool hb_frame_take_ack(HBReceiver *r, HBFrame *frame, uint64_t now) {
         frame->next_ack_ms = now + HB_ADVANCE_RETRY_MS;
     }
     return true;
+}
+
+uint64_t hb_expected_sequence(const HBReceiver *r) {
+    if (!r) return 0;
+    // 新帧可与正在补片的旧帧并行，优先显示最早尚未结束的帧。
+    uint64_t pending = 0;
+    for (unsigned i = 0; i < HB_FRAME_SLOTS; ++i) {
+        const HBFrame *f = &r->frames[i];
+        if (f->used && f->status == HB_ACK_PARTIAL && (!pending || f->info.sequence < pending))
+            pending = f->info.sequence;
+    }
+    if (pending) return pending;
+    return r->newest_fragment && r->newest_fragment < UINT64_MAX ? r->newest_fragment + 1 : 0;
+}
+
+void hb_fragment_ranges(char out[HB_INDEX_TEXT_SIZE], const uint8_t *bitmap, uint32_t count, bool received) {
+    out[0] = 0;
+    if (!bitmap || count > HB_MAX_FRAGMENTS) return;
+    size_t used = 0;
+    for (uint32_t i = 0; i < count;) {
+        if (((bitmap[i / 8] >> (i % 8)) & 1u) != received) { ++i; continue; }
+        uint32_t first = i++;
+        while (i < count && ((bitmap[i / 8] >> (i % 8)) & 1u) == received) ++i;
+        // 每个序号至多三位，连接符和逗号共用每个序号预留的一位。
+        int n = snprintf(out + used, HB_INDEX_TEXT_SIZE - used, "%s%u", used ? "," : "", (unsigned)first);
+        if (n < 0 || (size_t)n >= HB_INDEX_TEXT_SIZE - used) return;
+        used += (size_t)n;
+        if (i > first + 1) {
+            n = snprintf(out + used, HB_INDEX_TEXT_SIZE - used, "-%u", (unsigned)(i - 1));
+            if (n < 0 || (size_t)n >= HB_INDEX_TEXT_SIZE - used) return;
+            used += (size_t)n;
+        }
+    }
 }

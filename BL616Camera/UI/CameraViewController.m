@@ -31,7 +31,12 @@ typedef NS_ENUM(NSUInteger, GXCameraPanel) {
     UITextView *_statisticsLog;
     UIButton *_copyStatistics, *_clearStatistics;
     NSMutableArray<NSString *> *_statisticsEntries;
-    BOOL _statisticsVisible;
+    BOOL _statisticsVisible, _fragmentPaused;
+    UISegmentedControl *_statisticsMode;
+    UILabel *_fragmentSummary;
+    UITextView *_fragmentLog;
+    UIButton *_pauseFragments;
+    NSUInteger _refreshToken;
     HBClientState _clientState;
     uint64_t _generation;
 }
@@ -179,7 +184,7 @@ typedef NS_ENUM(NSUInteger, GXCameraPanel) {
 - (void)dealloc {
     [NSNotificationCenter.defaultCenter removeObserver:self];
     _client.delegate = nil;
-    [_client disconnect];
+    [_client closeWithoutStop];
     [_boardControlPage disconnectControl];
 }
 - (UIInterfaceOrientationMask)supportedInterfaceOrientations { return UIInterfaceOrientationMaskLandscape; }
@@ -197,6 +202,7 @@ typedef NS_ENUM(NSUInteger, GXCameraPanel) {
     _controlsPanel.hidden = panel != GXCameraPanelStream;
     _previewControls.hidden = panel != GXCameraPanelNone;
     _statisticsPanel.hidden = !_statisticsVisible || panel != GXCameraPanelNone;
+    [self updateFragmentRefresh];
     [_boardControlPage setPanelVisible:panel == GXCameraPanelBoard];
     [self setNeedsUpdateOfHomeIndicatorAutoHidden];
 }
@@ -287,8 +293,7 @@ typedef NS_ENUM(NSUInteger, GXCameraPanel) {
         [button.widthAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
         [button setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
     }
-    UIStackView *toolbar = [[UIStackView alloc] initWithArrangedSubviews:
-                            @[_statisticsCountdown, _copyStatistics, _clearStatistics, close]];
+    UIStackView *toolbar = [[UIStackView alloc] initWithArrangedSubviews:@[_copyStatistics, _clearStatistics, close]];
     toolbar.spacing = 6;
     [toolbar.heightAnchor constraintEqualToConstant:44].active = YES;
     _statisticsLog = [[UITextView alloc] init];
@@ -303,7 +308,35 @@ typedef NS_ENUM(NSUInteger, GXCameraPanel) {
     _statisticsLog.textContainer.lineFragmentPadding = 0;
     _statisticsLog.indicatorStyle = UIScrollViewIndicatorStyleWhite;
 
-    _statisticsPanel = [[UIStackView alloc] initWithArrangedSubviews:@[toolbar, _statisticsLog]];
+    _statisticsMode = [[UISegmentedControl alloc] initWithItems:@[@"统计", @"分片日志"]];
+    _statisticsMode.selectedSegmentIndex = 0;
+    _statisticsMode.accessibilityIdentifier = @"streamDiagnosticsMode";
+    [_statisticsMode addTarget:self action:@selector(changeStatisticsMode) forControlEvents:UIControlEventValueChanged];
+    [toolbar insertArrangedSubview:_statisticsMode atIndex:0];
+    _pauseFragments = [UIButton buttonWithType:UIButtonTypeSystem];
+    [_pauseFragments setTitle:@"暂停" forState:UIControlStateNormal];
+    _pauseFragments.tintColor = UIColor.systemTealColor;
+    [_pauseFragments addTarget:self action:@selector(pauseFragments) forControlEvents:UIControlEventTouchUpInside];
+    NSLayoutConstraint *pauseWidth = [_pauseFragments.widthAnchor constraintGreaterThanOrEqualToConstant:44];
+    pauseWidth.priority = UILayoutPriorityDefaultHigh;
+    pauseWidth.active = YES;
+    [toolbar insertArrangedSubview:_pauseFragments atIndex:1];
+    _fragmentSummary = [self label:@"" size:12];
+    _fragmentSummary.textColor = UIColor.systemTealColor;
+    _fragmentSummary.accessibilityIdentifier = @"fragmentSummary";
+    _fragmentLog = [[UITextView alloc] init];
+    _fragmentLog.editable = NO;
+    _fragmentLog.selectable = YES;
+    _fragmentLog.accessibilityIdentifier = @"fragmentLog";
+    _fragmentLog.accessibilityLabel = @"图像分片与补片请求";
+    _fragmentLog.backgroundColor = UIColor.clearColor;
+    _fragmentLog.textColor = UIColor.whiteColor;
+    _fragmentLog.font = [UIFont monospacedSystemFontOfSize:12 weight:UIFontWeightRegular];
+    _fragmentLog.textContainerInset = UIEdgeInsetsMake(4, 0, 4, 0);
+    _fragmentLog.textContainer.lineFragmentPadding = 0;
+    _fragmentLog.indicatorStyle = UIScrollViewIndicatorStyleWhite;
+    _statisticsPanel = [[UIStackView alloc] initWithArrangedSubviews:
+        @[toolbar, _statisticsCountdown, _fragmentSummary, _statisticsLog, _fragmentLog]];
     _statisticsPanel.axis = UILayoutConstraintAxisVertical;
     _statisticsPanel.translatesAutoresizingMaskIntoConstraints = NO;
     _statisticsPanel.layoutMarginsRelativeArrangement = YES;
@@ -313,29 +346,86 @@ typedef NS_ENUM(NSUInteger, GXCameraPanel) {
     _statisticsPanel.hidden = YES;
     [self.view addSubview:_statisticsPanel];
     UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
-    NSLayoutConstraint *height = [_statisticsPanel.heightAnchor constraintEqualToConstant:244];
+    NSLayoutConstraint *width = [_statisticsPanel.widthAnchor constraintEqualToConstant:460];
+    width.priority = UILayoutPriorityDefaultHigh;
+    NSLayoutConstraint *height = [_statisticsPanel.heightAnchor constraintEqualToConstant:268];
     height.priority = UILayoutPriorityDefaultHigh;
     [NSLayoutConstraint activateConstraints:@[
         [_statisticsPanel.topAnchor constraintEqualToAnchor:_previewControls.bottomAnchor constant:8],
         [_statisticsPanel.trailingAnchor constraintEqualToAnchor:_previewControls.trailingAnchor],
-        [_statisticsPanel.widthAnchor constraintEqualToConstant:350],
+        width, [_statisticsPanel.widthAnchor constraintLessThanOrEqualToAnchor:safe.widthAnchor constant:-24],
         [_statisticsPanel.bottomAnchor constraintLessThanOrEqualToAnchor:safe.bottomAnchor constant:-8],
         height
     ]];
     [self clearStatistics];
+    [self changeStatisticsMode];
 }
 
 - (void)toggleStatistics {
     _statisticsVisible = !_statisticsVisible;
     _statisticsPanel.hidden = !_statisticsVisible;
     if (_statisticsVisible) [_statisticsLog setContentOffset:CGPointZero animated:NO];
+    [self updateFragmentRefresh];
+}
+
+- (void)changeStatisticsMode {
+    BOOL fragments = _statisticsMode.selectedSegmentIndex == 1;
+    _statisticsLog.hidden = _statisticsCountdown.hidden = fragments;
+    _pauseFragments.hidden = _fragmentSummary.hidden = _fragmentLog.hidden = !fragments;
+    _copyStatistics.enabled = _clearStatistics.enabled = fragments || _statisticsEntries.count > 0;
+    [self updateFragmentRefresh];
+}
+
+- (void)pauseFragments {
+    _fragmentPaused = !_fragmentPaused;
+    [_pauseFragments setTitle:_fragmentPaused ? @"继续" : @"暂停" forState:UIControlStateNormal];
+    [self updateFragmentRefresh];
+}
+
+- (void)updateFragmentRefresh {
+    NSUInteger token = ++_refreshToken;
+    if (_statisticsPanel.hidden || _fragmentLog.hidden) return;
+    [self refreshFragments:token];
+}
+
+// 实时仅排版最近的记录。暂停时取一次完整快照，收包和 ACK 不受影响。
+- (void)refreshFragments:(NSUInteger)token {
+    if (token != _refreshToken) return;
+    __weak CameraViewController *weakSelf = self;
+    [_client readFragmentLogWithLimit:(_fragmentPaused ? 0 : 60) completion:^(NSString *summary, NSString *log) {
+        CameraViewController *strongSelf = weakSelf;
+        if (!strongSelf || token != strongSelf->_refreshToken) return;
+        strongSelf->_fragmentSummary.text = summary;
+        strongSelf->_fragmentLog.text = log.length ? log : @"等待图像分片，分片号从 0 开始。";
+        [strongSelf->_fragmentLog setContentOffset:CGPointZero animated:NO];
+        if (!strongSelf->_fragmentPaused) {
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 250 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+                [weakSelf refreshFragments:token];
+            });
+        }
+    }];
 }
 
 - (void)copyStatistics {
+    if (!_fragmentLog.hidden) {
+        if (_fragmentPaused) {
+            UIPasteboard.generalPasteboard.string = [NSString stringWithFormat:@"%@\n%@", _fragmentSummary.text, _fragmentLog.text];
+        } else {
+            [_client readFragmentLogWithLimit:0 completion:^(NSString *summary, NSString *log) {
+                UIPasteboard.generalPasteboard.string = [NSString stringWithFormat:@"%@\n%@", summary, log];
+            }];
+        }
+        return;
+    }
     if (_statisticsEntries.count) UIPasteboard.generalPasteboard.string = _statisticsLog.text;
 }
 
 - (void)clearStatistics {
+    if (_statisticsMode.selectedSegmentIndex == 1) {
+        [_client clearFragmentLog];
+        [self updateFragmentRefresh];
+        return;
+    }
     [_statisticsEntries removeAllObjects];
     _copyStatistics.enabled = _clearStatistics.enabled = NO;
     _statisticsLog.text = @"出图后每 30 秒记录一次，最新记录在最上方。\n收起面板不影响统计。";
@@ -405,7 +495,7 @@ typedef NS_ENUM(NSUInteger, GXCameraPanel) {
 
 - (void)backgrounded:(NSNotification *)notification {
     (void)notification;
-    [_client disconnect];
+    [_client closeWithoutStop];
     [_boardControlPage disconnectControl];
 }
 
@@ -420,7 +510,11 @@ typedef NS_ENUM(NSUInteger, GXCameraPanel) {
 - (void)client:(HBUDPClient *)client didUpdateStatus:(NSDictionary<NSString *,id> *)status {
     (void)client;
     uint64_t generation = [status[@"generation"] unsignedLongLongValue];
-    if (generation != _generation) { _generation = generation; [_renderer resetForGeneration:generation]; }
+    if (generation != _generation) {
+        _generation = generation;
+        [_renderer resetForGeneration:generation];
+        if ([status[@"state"] integerValue] == HBClientStarting && _fragmentPaused) [self pauseFragments];
+    }
     HBClientState previousState = _clientState;
     _clientState = [status[@"state"] integerValue];
     [self updateControls:_clientState];

@@ -15,7 +15,8 @@
 @property(nonatomic) uint16_t clientPort;
 @property(nonatomic) BOOL sendFrame;
 @property(nonatomic) BOOL sendMalformed;
-@property(nonatomic) NSUInteger startCount;
+@property(nonatomic) NSUInteger startCount, stopCount;
+@property(nonatomic, strong) NSData *clientAddress;
 @property(nonatomic) uint64_t frameSequence;
 @property(nonatomic, strong) NSDictionary *latestStatus;
 @end
@@ -73,6 +74,52 @@
     XCTAssertTrue([probe bindToPort:self.clientPort error:&error], @"Port not released: %@",error);
     [probe close];
 }
+- (void)sendLateFrame {
+    uint8_t packet[60] = {0x93,1,60,0,2,2,0,1};
+    for (unsigned i = 0; i < 8; i++) packet[8 + i] = (uint8_t)(self.frameSequence >> (8 * i));
+    packet[36] = 1; packet[40] = 4; packet[44] = 1; packet[46] = 1; packet[48] = 50;
+    memcpy(packet + 56, self.fixture.bytes, 4);
+    [self.server sendData:[NSData dataWithBytes:packet length:60] toAddress:self.clientAddress withTimeout:1 tag:0];
+}
+
+- (void)testTimeoutKeepsListeningAndAcceptsLateFrame {
+    [self connect];
+    self.startReceived = [self expectationWithDescription:@"启动后保留同一端口"];
+    [self.client startVideo];
+    [self waitForExpectations:@[self.startReceived] timeout:2];
+    for (NSNumber *state in @[@(HBClientStarting), @(HBClientStreaming)]) {
+        BOOL starting = state.integerValue == HBClientStarting;
+        NSString *text = starting ? @"继续监听" : @"3 秒未收齐";
+        XCTestExpectation *waiting = [[XCTNSPredicateExpectation alloc]
+            initWithPredicate:[NSPredicate predicateWithBlock:^BOOL(id obj, NSDictionary *bindings) {
+                (void)obj; (void)bindings;
+                return [self.latestStatus[@"detail"] containsString:text];
+            }] object:nil];
+        [self waitForExpectations:@[waiting] timeout:(starting ? 7 : 5)];
+        XCTAssertEqualObjects(self.latestStatus[@"state"], state);
+        XCTAssertEqual(self.stopCount, 0u);
+        NSUInteger starts = self.startCount;
+        self.frameSequence++;
+        self.frameReceived = [self expectationWithDescription:@"迟到的完整帧可继续显示"];
+        [self sendLateFrame];
+        [self waitForExpectations:@[self.frameReceived] timeout:2];
+        XCTAssertEqual(self.startCount, starts);
+    }
+    XCTestExpectation *log = [self expectationWithDescription:@"分片日志记录恢复和下一帧"];
+    [self.client readFragmentLogWithLimit:0 completion:^(NSString *summary, NSString *lines) {
+        XCTAssertTrue([summary containsString:@"待收 #4"]);
+        XCTAssertTrue([summary containsString:@"直接收齐 2 帧"]);
+        XCTAssertTrue([lines containsString:@"#3 COMPLETE 已收 0 (1/1)"]);
+        XCTAssertTrue([lines containsString:@"已恢复完整图像"]);
+        [log fulfill];
+    }];
+    [self waitForExpectations:@[log] timeout:1];
+    XCTAssertEqual(self.stopCount, 0u);
+    self.stopReceived = [self expectationWithDescription:@"手动关闭才发送 STOP"];
+    [self.client stopVideo];
+    [self waitForExpectations:@[self.stopReceived] timeout:1];
+}
+
 - (void)testDisconnectCancelsPendingStart {
     [self connect];
     self.startReceived = [self expectationWithDescription:@"no delayed START"];
@@ -158,6 +205,7 @@
     XCTAssertEqual([GCDAsyncUdpSocket portFromAddress:address], self.clientPort);
     if (data.length == 4 && memcmp(p,"\xef\x00\x04\x00",4) == 0) {
         XCTAssertEqual(sock, self.server);
+        self.clientAddress = address;
         self.startCount++;
         [self.startReceived fulfill]; self.startReceived = nil;
         if (self.sendFrame) {
@@ -171,12 +219,13 @@
             [sock sendData:self.fixture toAddress:address withTimeout:1 tag:0];
         }
     } else if (data.length == 4 && memcmp(p,"\xef\x01\x04\x00",4) == 0) {
+        self.stopCount++;
         [self.stopReceived fulfill]; self.stopReceived = nil;
     } else if (data.length == 48 && p[0] == 0xef && p[1] == 2 && p[8] == 1 && p[40] == 1) {
         XCTAssertEqual(sock, self.server);
         uint64_t sequence = 0;
         for (unsigned i = 0; i < 8; i++) sequence |= (uint64_t)p[32 + i] << (8 * i);
-        XCTAssertEqual(sequence, self.frameSequence);
+        if (self.ackReceived) XCTAssertEqual(sequence, self.frameSequence);
         [self.ackReceived fulfill]; self.ackReceived = nil;
     }
 }

@@ -25,6 +25,10 @@ typedef struct {
 @property(nonatomic, weak, nullable) id<HBUDPClientDelegate> delegate;
 - (void)connectToHost:(NSString *)host remotePort:(uint16_t)remotePort localPort:(uint16_t)localPort;
 - (void)disconnect;
+- (void)closeWithoutStop;
+// 面板按需拉取快照，避免在每个分片到达时刷新 UI。
+- (void)readFragmentLogWithLimit:(NSUInteger)limit completion:(void (^)(NSString *summary, NSString *log))completion;
+- (void)clearFragmentLog;
 - (void)startVideo;
 - (void)stopVideo;
 @end

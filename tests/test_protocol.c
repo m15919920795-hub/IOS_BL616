@@ -149,7 +149,65 @@ static void boundaries(void) {
     }
     hb_receiver_reset(&r);
 }
+static void fragment_log(void) {
+    HBReceiver r = {0};
+    HBFrame *f;
+    uint8_t p[1080], ack[112];
+    char indices[HB_INDEX_TEXT_SIZE];
+    assert(hb_expected_sequence(&r) == 0);
+    // 序号可从任意值开始。先到尾片触发的补片请求只包含实际缺失的分片。
+    const uint64_t seq = UINT64_C(0x10000002a);
+    size_t n = packet(p, seq, 10241, 10);
+    assert(hb_receiver_feed(&r, p, n, 1, &f) == HB_STORED);
+    assert(hb_expected_sequence(&r) == seq && hb_frame_take_ack(&r, f, 1));
+    assert(hb_write_ack(ack, sizeof ack, seq, f->status, f->bitmap, f->info.count) == 50);
+    hb_fragment_ranges(indices, ack + 48, 11, false);
+    assert(strcmp(indices, "0-9") == 0);
+    for (unsigned i = 0; i < 10; ++i) {
+        if (i == 1 || i == 8) continue;
+        n = packet(p, seq, 10241, i);
+        assert(hb_receiver_feed(&r, p, n, 5, &f) == HB_STORED);
+    }
+    assert(hb_frame_take_ack(&r, f, 13));
+    hb_fragment_ranges(indices, f->bitmap, 11, true);
+    assert(strcmp(indices, "0,2-7,9-10") == 0);
+    hb_fragment_ranges(indices, f->bitmap, 11, false);
+    assert(strcmp(indices, "1,8") == 0);
+    n = packet(p, seq, 10241, 1);
+    assert(hb_receiver_feed(&r, p, n, 14, &f) == HB_STORED);
+    assert(hb_receiver_feed(&r, p, n, 15, &f) == HB_DUPLICATE);
+    n = packet(p, seq, 10241, 8);
+    assert(hb_receiver_feed(&r, p, n, 16, &f) == HB_COMPLETE);
+    assert(hb_expected_sequence(&r) == seq + 1);
+    hb_fragment_ranges(indices, f->first_request_bitmap, 11, false);
+    assert(strcmp(indices, "0-9") == 0);
+    hb_fragment_ranges(indices, f->bitmap, 11, false);
+    assert(!indices[0]);
+    n = packet(p, seq + 1, 1300, 0);
+    assert(hb_receiver_feed(&r, p, n, 17, &f) == HB_STORED);
+    n = packet(p, seq + 2, 1300, 0);
+    assert(hb_receiver_feed(&r, p, n, 18, &f) == HB_STORED);
+    assert(hb_expected_sequence(&r) == seq + 1);
+    hb_receiver_expire(&r, 117);
+    assert(hb_expected_sequence(&r) == seq + 2);
+    hb_receiver_expire(&r, 118);
+    assert(hb_expected_sequence(&r) == seq + 3);
+    hb_receiver_reset(&r);
+    uint8_t bits[HB_BITMAP_SIZE];
+    memset(bits, 0x55, sizeof bits);
+    hb_fragment_ranges(indices, bits, HB_MAX_FRAGMENTS, false);
+    assert(strstr(indices, "1,3,5,7,9,11") == indices && strstr(indices, ",509,511"));
+    memset(bits, 0xff, sizeof bits);
+    hb_fragment_ranges(indices, bits, HB_MAX_FRAGMENTS, true);
+    assert(strcmp(indices, "0-511") == 0);
+    hb_fragment_ranges(indices, bits, HB_MAX_FRAGMENTS + 1, true);
+    assert(!indices[0]);
+    r.newest_fragment = UINT64_MAX;
+    assert(hb_expected_sequence(&r) == 0);
+}
+
 int main(void) {
+    fragment_log();
     commands_and_ack(); reassembly(); ack_timing(); boundaries();
     puts("HiBooster wire / reassembly / malformed input tests passed");
     return 0;

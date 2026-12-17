@@ -6,6 +6,12 @@
 
 static uint64_t HBNow(void) { return (uint64_t)(NSProcessInfo.processInfo.systemUptime * 1000.0); }
 
+static NSString *HBIndexList(const HBFrame *frame, BOOL received) {
+    char indices[HB_INDEX_TEXT_SIZE];
+    hb_fragment_ranges(indices, frame->bitmap, frame->info.count, received);
+    return indices[0] ? [NSString stringWithUTF8String:indices] : @"—";
+}
+
 static int HBCompareMilliseconds(const void *left, const void *right) {
     uint64_t a = *(const uint64_t *)left, b = *(const uint64_t *)right;
     return (a > b) - (a < b);
@@ -33,7 +39,11 @@ static uint64_t HBP95Milliseconds(NSMutableData *samples) {
     uint64_t _lastFrame, _lastPublished, _lastDelivered;
     uint64_t _packets, _frames, _invalid, _dropped;
     uint64_t _datagrams, _receivedBytes, _startDatagrams;
-    BOOL _seenFirstFragment;
+    BOOL _seenFirstFragment, _waitingForFrame;
+    NSMutableArray<NSString *> *_fragmentLines;
+    uint64_t _traceStart;
+    unsigned long long _directFrames, _recoveredFrames, _dropsAtTraceStart;
+    unsigned long long _directParts, _laterParts, _duplicates, _partialRequests;
     uint16_t _localPort;
     NSString *_detail;
     NSData *_pendingJPEG;
@@ -50,6 +60,7 @@ static uint64_t HBP95Milliseconds(NSMutableData *samples) {
     if ((self = [super init])) {
         _queue = dispatch_queue_create("com.guanxukeji.bl616.udp", DISPATCH_QUEUE_SERIAL);
         _detail = @"未连接";
+        _fragmentLines = [NSMutableArray array];
         _intervals = [NSMutableData data];
         _assemblyTimes = [NSMutableData data];
     }
@@ -61,6 +72,91 @@ static uint64_t HBP95Milliseconds(NSMutableData *samples) {
     [_socket setDelegate:nil];
     [_socket close];
     hb_receiver_reset(&_receiver);
+}
+
+// 只在 UDP 串行队列上读写。按 ACK 记录位图，避免每收到一片就格式化整帧。
+- (void)trace:(NSString *)message {
+    if (!_traceStart) return;
+    uint64_t elapsed = HBNow() - _traceStart;
+    NSString *line = [NSString stringWithFormat:@"+%llu ms  %@", (unsigned long long)elapsed, message];
+    if (_fragmentLines.count == 1200) [_fragmentLines removeObjectAtIndex:0];
+    [_fragmentLines addObject:line];
+}
+
+- (void)traceAck:(HBFrame *)frame {
+    unsigned long long seq = frame->info.sequence;
+    if (!frame->used) return;
+    if (frame->terminal_logged) {
+        [self trace:[NSString stringWithFormat:@"#%llu 重发 %@", seq,
+            frame->status == HB_ACK_COMPLETE ? @"COMPLETE" : @"DROP"]];
+        return;
+    }
+    frame->terminal_logged = frame->status != HB_ACK_PARTIAL;
+    NSString *received = HBIndexList(frame, YES);
+    if (frame->status == HB_ACK_PARTIAL) {
+        _partialRequests++;
+        [self trace:[NSString stringWithFormat:@"#%llu PARTIAL 已收 %@ (%u/%u)  请求 %@",
+            seq, received, frame->received, frame->info.count, HBIndexList(frame, NO)]];
+    } else if (frame->status == HB_ACK_COMPLETE) {
+        NSString *result = @"直接收齐";
+        if (frame->partial_sent) {
+            _recoveredFrames++;
+            char indices[HB_INDEX_TEXT_SIZE];
+            hb_fragment_ranges(indices, frame->first_request_bitmap, frame->info.count, false);
+            result = [NSString stringWithFormat:@"请求后到达 %s", indices];
+        } else {
+            _directFrames++;
+        }
+        [self trace:[NSString stringWithFormat:@"#%llu COMPLETE 已收 %@ (%u/%u)  %@  %llu ms", seq,
+            received, frame->received, frame->info.count, result,
+            (unsigned long long)(HBNow() - frame->created_ms)]];
+    } else {
+        [self trace:[NSString stringWithFormat:@"#%llu DROP %@  已收 %@  缺 %@", seq,
+            frame->info.sequence < _receiver.newest_complete ? @"新帧已完成" : @"超时",
+            received, HBIndexList(frame, NO)]];
+    }
+}
+
+- (void)readFragmentLogWithLimit:(NSUInteger)limit completion:(void (^)(NSString *, NSString *))completion {
+    dispatch_async(_queue, ^{
+        uint64_t expected = hb_expected_sequence(&self->_receiver);
+        BOOL active = self->_state == HBClientStarting || self->_state == HBClientStreaming;
+        NSString *target = !active ? @"未开启" : !expected ? @"等首帧" :
+            [NSString stringWithFormat:@"待收 #%llu", (unsigned long long)expected];
+        if (active && self->_waitingForFrame) target = [@"等待恢复 · " stringByAppendingString:target];
+        NSString *summary = [NSString stringWithFormat:
+            @"%@   直接收齐 %llu 帧   请求后收齐 %llu 帧   放弃 %llu 帧\n分片直接收 %llu   请求后收 %llu   重复 %llu   补片请求 %llu 次",
+            target, self->_directFrames, self->_recoveredFrames, (unsigned long long)(self->_dropped + self->_receiver.dropped - self->_dropsAtTraceStart),
+            self->_directParts, self->_laterParts, self->_duplicates, self->_partialRequests];
+        NSMutableArray<NSString *> *lines = [NSMutableArray array];
+        for (unsigned i = 0; i < HB_FRAME_SLOTS; i++) {
+            HBFrame *f = &self->_receiver.frames[i];
+            if (f->used && f->status == HB_ACK_PARTIAL)
+                [lines addObject:[NSString stringWithFormat:@"#%llu 已收 %@ (%u/%u)  待收 %@",
+                    (unsigned long long)f->info.sequence, HBIndexList(f, YES), f->received,
+                    f->info.count, HBIndexList(f, NO)]];
+        }
+        for (NSString *line in [self->_fragmentLines reverseObjectEnumerator]) {
+            if (limit && lines.count >= limit) break;
+            [lines addObject:line];
+        }
+        NSArray<NSString *> *snapshot = [lines copy];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            completion(summary, [snapshot componentsJoinedByString:@"\n"]);
+        });
+    });
+}
+
+- (void)resetFragmentLog {
+    [_fragmentLines removeAllObjects];
+    _directFrames = _recoveredFrames = _partialRequests = _duplicates = 0;
+    _dropsAtTraceStart = _dropped + _receiver.dropped;
+    _directParts = _laterParts = 0;
+    _traceStart = HBNow();
+}
+
+- (void)clearFragmentLog {
+    dispatch_async(_queue, ^{ [self resetFragmentLog]; });
 }
 
 - (void)publish:(NSString *)message {
@@ -123,7 +219,7 @@ static uint64_t HBP95Milliseconds(NSMutableData *samples) {
     if (_windowStart) {
         uint64_t now = HBNow();
         [self advanceStatisticsAt:now];
-        // 停止、断开或超时时保留最后一段，避免远距离断流丢失记录。
+        // 手动停止或断开时保留最后一段。
         if (now > _windowStart && (_report.frames || _receiver.dropped != _droppedAtStart || now - _windowStart >= 1000))
             [self finishWindowWithDuration:now - _windowStart];
         _windowStart = 0;
@@ -172,6 +268,7 @@ static uint64_t HBP95Milliseconds(NSMutableData *samples) {
         }
         self->_generation++;
         self->_packets = self->_frames = self->_invalid = self->_dropped = 0;
+        [self resetFragmentLog];
         self->_datagrams = self->_receivedBytes = 0;
         self->_lastSource = self->_firstPacket = nil;
         self->_deviceHost = [address copy];
@@ -224,6 +321,9 @@ static uint64_t HBP95Milliseconds(NSMutableData *samples) {
         self->_pendingJPEG = nil;
         self->_lastDelivered = 0;
         self->_seenFirstFragment = NO;
+        self->_waitingForFrame = NO;
+        [self resetFragmentLog];
+        [self trace:@"开启图传，等待首帧（分片编号从 0 开始）"];
         self->_lastStart = 0;
         self->_startDatagrams = self->_datagrams;
         self->_firstPacket = nil;
@@ -231,15 +331,14 @@ static uint64_t HBP95Milliseconds(NSMutableData *samples) {
         self->_startDeadline = self->_startAt + 5000;
         self->_state = HBClientStarting;
         [self setVideoTimerActive:YES];
-        /* Clear an abandoned sender session before START; retain this source port. */
-        [self sendCommand:NO];
-        [self sendCommand:NO];
+        // 保留短暂的启动等待，允许用户取消。开启前不主动发送 STOP。
         [self publish:@"正在开启图传，等待第一帧…"];
     });
 }
 
 - (void)stopOnQueue:(NSString *)message {
     _generation++;
+    [self trace:@"手动关闭图传，发送 STOP"];
     _state = HBClientStopping;
     [self setVideoTimerActive:NO];
     [self sendCommand:NO]; [self sendCommand:NO]; [self sendCommand:NO];
@@ -256,6 +355,18 @@ static uint64_t HBP95Milliseconds(NSMutableData *samples) {
     });
 }
 
+// 退到后台或页面销毁只释放本地资源，只有用户主动断开才发送 STOP。
+- (void)closeWithoutStop {
+    dispatch_async(_queue, ^{
+        if (self->_state == HBClientDisconnected || self->_state == HBClientDisconnecting) return;
+        self->_generation++;
+        [self trace:@"本地关闭 UDP"];
+        [self closeSocket];
+        self->_state = HBClientDisconnected;
+        [self publish:@"UDP 已关闭"];
+    });
+}
+
 - (void)disconnect {
     dispatch_async(_queue, ^{
         if (self->_state == HBClientDisconnected || self->_state == HBClientDisconnecting) return;
@@ -263,6 +374,7 @@ static uint64_t HBP95Milliseconds(NSMutableData *samples) {
         if (self->_timer) { dispatch_source_cancel(self->_timer); self->_timer = nil; }
         [self resetReceiver];
         self->_pendingJPEG = nil;
+        [self trace:@"手动断开 UDP，发送 STOP"];
         self->_state = HBClientDisconnecting;
         [self publish:@"正在关闭 UDP；已清理本地画面和队列"];
         if (self->_socket && !self->_socket.isClosed) {
@@ -280,8 +392,10 @@ static uint64_t HBP95Milliseconds(NSMutableData *samples) {
     uint8_t bytes[48 + HB_BITMAP_SIZE];
     size_t length = hb_write_ack(bytes, sizeof(bytes), frame->info.sequence, frame->status,
                                  frame->bitmap, frame->info.count);
-    if (length) [_socket sendData:[NSData dataWithBytes:bytes length:length] toAddress:_commandAddress
-                     withTimeout:0.3 tag:3];
+    if (!length) return;
+    [_socket sendData:[NSData dataWithBytes:bytes length:length] toAddress:_commandAddress
+          withTimeout:0.3 tag:3];
+    [self traceAck:frame];
 }
 
 - (void)sendDueAcksAt:(uint64_t)now {
@@ -312,23 +426,27 @@ static uint64_t HBP95Milliseconds(NSMutableData *samples) {
 - (void)tick {
     uint64_t now = HBNow();
     if (_state == HBClientStarting) {
-        if (now >= _startDeadline) {
+        if (now >= _startDeadline && !_waitingForFrame) {
             NSString *message = @"开启超时：未收到设备 UDP 数据，请检查设备 IP、本地网络权限和端口占用";
             if (_seenFirstFragment)
                 message = @"开启超时：已收到有效分片，但未收齐完整图像";
             else if (_datagrams > _startDatagrams)
-                message = @"开启超时：已收到 UDP 数据，但未识别为有效 HiBooster 分片，请查看首包";
-            [self stopOnQueue:message];
-            return;
+                message = @"开启超时：收到 UDP 数据，但没有有效图像分片";
+            _waitingForFrame = YES;
+            [self trace:message];
+            [self publish:[message stringByAppendingString:@"。继续监听，可手动关闭后再开启"]];
         }
-        if (!_seenFirstFragment && now >= _startAt && (!_lastStart || now - _lastStart >= 100)) {
+        if (!_waitingForFrame && !_seenFirstFragment && now >= _startAt && (!_lastStart || now - _lastStart >= 100)) {
             [self sendCommand:YES]; _lastStart = now;
         }
     }
     [self advanceStatisticsAt:now];
-    if (_state == HBClientStreaming && now - _lastFrame > 3000) {
-        [self stopOnQueue:@"图像已超时，已请求停止；可重新开启图传"];
-        return;
+    // 弱网时保留最后一帧、分片缓存和 ACK 定时器，等待用户操作或图像恢复。
+    if (_state == HBClientStreaming && !_waitingForFrame && now - _lastFrame > 3000) {
+        _waitingForFrame = YES;
+        NSString *warning = @"3 秒未收齐新帧，继续接收，可手动关闭后再开启";
+        [self trace:warning];
+        [self publish:warning];
     }
     if ((_state == HBClientStarting && _seenFirstFragment) || _state == HBClientStreaming) {
         [self sendDueAcksAt:now];
@@ -365,14 +483,32 @@ static uint64_t HBP95Milliseconds(NSMutableData *samples) {
     HBFrame *frame = NULL;
     uint64_t now = HBNow();
     [self advanceStatisticsAt:now];
+    uint64_t expected = hb_expected_sequence(&_receiver);
     HBResult result = hb_receiver_feed(&_receiver, data.bytes, data.length, now, &frame);
+    if (result == HB_STORED || result == HB_COMPLETE) {
+        if (frame->partial_sent) _laterParts++;
+        else _directParts++;
+        if (frame->received == 1) {
+            NSString *target = expected ? [NSString stringWithFormat:@"#%llu", (unsigned long long)expected] : @"首帧";
+            [self trace:[NSString stringWithFormat:@"待收 %@  收到 #%llu 首片 %u  共 %u 片",
+                target, (unsigned long long)fragment.sequence, fragment.index, fragment.count]];
+        }
+    } else if (result == HB_DUPLICATE) {
+        BOOL late = frame->status == HB_ACK_DROP && !(frame->bitmap[fragment.index / 8] & (1u << (fragment.index % 8)));
+        if (!late) _duplicates++;
+        [self trace:[NSString stringWithFormat:@"#%llu %@ %u", (unsigned long long)fragment.sequence,
+            late ? @"放弃后迟到" : @"重复片", fragment.index]];
+    }
     if (_receiver.evicted.sequence) {
         HBFrame evicted = {0}; evicted.info = _receiver.evicted; evicted.status = HB_ACK_DROP;
         [self ackFrame:&evicted];
+        [self trace:[NSString stringWithFormat:@"#%llu DROP 缓存淘汰", (unsigned long long)evicted.info.sequence]];
     }
     if (result == HB_OLD || result == HB_NO_MEMORY) {
         HBFrame dropped = {0}; dropped.info = fragment; dropped.status = HB_ACK_DROP;
         [self ackFrame:&dropped];
+        [self trace:[NSString stringWithFormat:@"#%llu DROP %@ 片 %u", (unsigned long long)fragment.sequence,
+            result == HB_OLD ? @"迟到旧帧" : @"内存不足", fragment.index]];
         if (result == HB_NO_MEMORY) _dropped++;
         return;
     }
@@ -387,6 +523,11 @@ static uint64_t HBP95Milliseconds(NSMutableData *samples) {
     _frames++;
     NSData *jpeg = [NSData dataWithBytes:frame->bytes length:frame->info.frame_size];
     hb_frame_release_payload(frame);
+    if (_waitingForFrame) {
+        _waitingForFrame = NO;
+        [self trace:@"已恢复完整图像"];
+        if (_state == HBClientStreaming) [self publish:@"已恢复完整图像，图传进行中"];
+    }
     if (_state != HBClientStreaming) {
         _state = HBClientStreaming;
         [self publish:@"已收到完整 JPEG，图传进行中"];
