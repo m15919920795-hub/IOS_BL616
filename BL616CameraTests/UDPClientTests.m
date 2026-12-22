@@ -97,7 +97,7 @@
             }] object:nil];
         [self waitForExpectations:@[waiting] timeout:(starting ? 7 : 5)];
         XCTAssertEqualObjects(self.latestStatus[@"state"], state);
-        XCTAssertEqual(self.stopCount, 0u);
+        XCTAssertEqual(self.stopCount, 2u, @"等待首帧或播放超时均不应追加 STOP");
         NSUInteger starts = self.startCount;
         self.frameSequence++;
         self.frameReceived = [self expectationWithDescription:@"迟到的完整帧可继续显示"];
@@ -114,8 +114,8 @@
         [log fulfill];
     }];
     [self waitForExpectations:@[log] timeout:1];
-    XCTAssertEqual(self.stopCount, 0u);
-    self.stopReceived = [self expectationWithDescription:@"手动关闭才发送 STOP"];
+    XCTAssertEqual(self.stopCount, 2u, @"等待首帧或播放超时均不应追加 STOP");
+    self.stopReceived = [self expectationWithDescription:@"手动关闭时再次发送 STOP"];
     [self.client stopVideo];
     [self waitForExpectations:@[self.stopReceived] timeout:1];
 }
@@ -206,6 +206,9 @@
     if (data.length == 4 && memcmp(p,"\xef\x00\x04\x00",4) == 0) {
         XCTAssertEqual(sock, self.server);
         self.clientAddress = address;
+        if (self.startCount == 0) {
+            XCTAssertEqual(self.stopCount, 2u, @"第一次 START 前应先从同一端口发送两次 STOP");
+        }
         self.startCount++;
         [self.startReceived fulfill]; self.startReceived = nil;
         if (self.sendFrame) {

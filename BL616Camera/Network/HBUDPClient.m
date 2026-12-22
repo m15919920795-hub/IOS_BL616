@@ -331,7 +331,10 @@ static uint64_t HBP95Milliseconds(NSMutableData *samples) {
         self->_startDeadline = self->_startAt + 5000;
         self->_state = HBClientStarting;
         [self setVideoTimerActive:YES];
-        // 保留短暂的启动等待，允许用户取消。开启前不主动发送 STOP。
+        // 同一端口重新开启时，先清理板端旧会话。后续 START 重试不再发送 STOP。
+        [self sendCommand:NO];
+        [self sendCommand:NO];
+        [self trace:@"已提交两次 STOP，等待 150 ms 后发送 START"];
         [self publish:@"正在开启图传，等待第一帧…"];
     });
 }
@@ -355,7 +358,7 @@ static uint64_t HBP95Milliseconds(NSMutableData *samples) {
     });
 }
 
-// 退到后台或页面销毁只释放本地资源，只有用户主动断开才发送 STOP。
+// 退到后台或页面销毁只释放本地资源，不发送 STOP。
 - (void)closeWithoutStop {
     dispatch_async(_queue, ^{
         if (self->_state == HBClientDisconnected || self->_state == HBClientDisconnecting) return;
