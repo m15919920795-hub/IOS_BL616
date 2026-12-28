@@ -13,5 +13,7 @@ from pathlib import Path
 p=plistlib.loads(Path('BL616Camera/Resources/Info.plist').read_bytes())
 assert p['NSLocalNetworkUsageDescription']
 assert p['CFBundleDisplayName'] == 'GX Setting'
+assert p['CFBundleShortVersionString'] == '$(MARKETING_VERSION)'
+assert p['CFBundleVersion'] == '$(CURRENT_PROJECT_VERSION)'
 print('Xcode targets and Info.plist checks passed')
 PY

@@ -382,6 +382,12 @@ static UIView *GXTestView(UIView *root, NSString *identifier) {
     UISegmentedControl *stream = (UISegmentedControl *)GXTestView(camera.view, @"streamPreset");
     UILabel *video = (UILabel *)GXTestView(camera.view, @"streamPresetEndpoint");
     XCTAssertEqual(stream.numberOfSegments, 2u);
+    XCTAssertEqualObjects([stream titleForSegmentAtIndex:0], @"GX_W3200加密");
+    XCTAssertEqualObjects([stream titleForSegmentAtIndex:1], @"GX_W3200非加密");
+    UILabel *version = (UILabel *)GXTestView(camera.view, @"appVersion");
+    XCTAssertEqualObjects(version.text, ([NSString stringWithFormat:@"App V%@ (%@)",
+        [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"],
+        [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleVersion"]]));
     XCTAssertEqual(stream.selectedSegmentIndex, 0);
     XCTAssertTrue([video.text containsString:@"192.168.32.1"]);
     XCTAssertTrue([video.text containsString:@"8801"] && [video.text containsString:@"1235"]);
@@ -391,6 +397,8 @@ static UIView *GXTestView(UIView *root, NSString *identifier) {
     UISegmentedControl *board = (UISegmentedControl *)GXTestView(camera.view, @"boardPreset");
     UILabel *control = (UILabel *)GXTestView(camera.view, @"boardPresetEndpoint");
     XCTAssertEqual(board.selectedSegmentIndex, 1);
+    XCTAssertEqualObjects([board titleForSegmentAtIndex:0], @"GX_W3200加密");
+    XCTAssertEqualObjects([board titleForSegmentAtIndex:1], @"GX_W3200非加密");
     XCTAssertTrue([control.text containsString:@"192.168.169.1"]);
     XCTAssertEqual([control.text componentsSeparatedByString:@"7080"].count, 3u);
     XCTAssertEqual([defaults integerForKey:key], 1);

@@ -100,7 +100,16 @@ typedef NS_ENUM(NSUInteger, GXCameraPanel) {
     close.accessibilityLabel = @"收起控制面板";
     [close addTarget:self action:@selector(controlsTapped) forControlEvents:UIControlEventTouchUpInside];
     [close.widthAnchor constraintEqualToConstant:44].active = YES;
-    UIStackView *header = [[UIStackView alloc] initWithArrangedSubviews:@[title, close]];
+    // 从安装包读取，避免界面版本号与 Xcode 的实际构建配置不一致。
+    NSBundle *bundle = NSBundle.mainBundle;
+    NSString *version = [bundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
+    NSString *build = [bundle objectForInfoDictionaryKey:@"CFBundleVersion"];
+    UILabel *appVersion = [self label:[NSString stringWithFormat:@"App V%@ (%@)", version, build] size:13];
+    appVersion.textColor = UIColor.secondaryLabelColor;
+    appVersion.textAlignment = NSTextAlignmentRight;
+    appVersion.accessibilityIdentifier = @"appVersion";
+    UIStackView *header = [[UIStackView alloc] initWithArrangedSubviews:@[title, appVersion, close]];
+    header.spacing = 8;
     header.translatesAutoresizingMaskIntoConstraints = NO;
     header.alignment = UIStackViewAlignmentCenter;
     [_controlsPanel.contentView addSubview:header];
@@ -133,7 +142,7 @@ typedef NS_ENUM(NSUInteger, GXCameraPanel) {
                                                  identifier:@"streamPreset"];
     _controlPreset = [[GXCameraPresetView alloc] initWithHosts:hosts remotePort:GXBoardControlPort
                                                     localPort:GXBoardControlPort identifier:@"boardPreset"];
-    // 原先可手输的地址和端口不再参与连接，第一次使用固定组合时默认选择新版。
+    // 原先可手输的地址和端口不再参与连接，第一次使用时默认选择加密组合。
     NSInteger saved = [NSUserDefaults.standardUserDefaults integerForKey:@"cameraPresetIndex"];
     _streamPreset.selectedIndex = _controlPreset.selectedIndex = saved;
     __weak CameraViewController *weakSelf = self;

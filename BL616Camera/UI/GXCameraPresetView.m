@@ -18,7 +18,9 @@
         _localPort = localPort;
         self.axis = UILayoutConstraintAxisVertical;
         self.spacing = 6;
-        _selector = [[UISegmentedControl alloc] initWithItems:@[@"组合一 · 新版", @"组合二 · 旧版"]];
+        _selector = [[UISegmentedControl alloc] initWithItems:@[@"GX_W3200加密", @"GX_W3200非加密"]];
+        // 控制面板较窄，给字数较多的选项分配更多宽度。
+        _selector.apportionsSegmentWidthsByContent = YES;
         _selector.accessibilityIdentifier = identifier;
         [_selector addTarget:self action:@selector(selectPreset) forControlEvents:UIControlEventValueChanged];
         [self addArrangedSubview:_selector];

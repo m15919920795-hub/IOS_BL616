@@ -118,7 +118,7 @@ def build():
         INFOPLIST_FILE="BL616Camera/Resources/Info.plist", GENERATE_INFOPLIST_FILE="NO",
         ASSETCATALOG_COMPILER_APPICON_NAME="AppIcon",
         PRODUCT_BUNDLE_IDENTIFIER="com.guanxukeji.BL616Camera", PRODUCT_NAME="$(TARGET_NAME)",
-        CURRENT_PROJECT_VERSION="1", MARKETING_VERSION="0.1.0"))
+        CURRENT_PROJECT_VERSION="2", MARKETING_VERSION="0.3.1"))
     test_configs = config_list("test", common, dict(
         GENERATE_INFOPLIST_FILE="YES", PRODUCT_BUNDLE_IDENTIFIER="com.guanxukeji.BL616CameraTests",
         PRODUCT_NAME="$(TARGET_NAME)", TEST_HOST="$(BUILT_PRODUCTS_DIR)/BL616Camera.app/BL616Camera",
@@ -171,6 +171,12 @@ def check_xcode_targets(project):
         if not match:
             raise SystemExit(f"Missing {key} in Xcode object {obj}")
         return match.group(1).strip().strip('"')
+
+    for key in ("MARKETING_VERSION", "CURRENT_PROJECT_VERSION"):
+        expected = OBJECTS[ident("appDebug")]["buildSettings"][key]
+        versions = re.findall(rf"\b{key}\s*=\s*([^;]+);", text)
+        if versions != [expected, expected]:
+            raise SystemExit(f"Check Debug/Release {key}: expected {expected}, found {versions}")
 
     for target in ("app", "test"):
         phases = field(ident(target), "buildPhases")
