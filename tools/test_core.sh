@@ -12,6 +12,6 @@ import plistlib
 from pathlib import Path
 p=plistlib.loads(Path('BL616Camera/Resources/Info.plist').read_bytes())
 assert p['NSLocalNetworkUsageDescription']
-assert p['CFBundleDisplayName'] == 'BL616 摄像板'
-print('Project generation and Info.plist checks passed')
+assert p['CFBundleDisplayName'] == 'GX Setting'
+print('Xcode targets and Info.plist checks passed')
 PY

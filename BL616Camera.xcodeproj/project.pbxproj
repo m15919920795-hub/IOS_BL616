@@ -14,6 +14,7 @@
 		49CA1948BFB21B218CD41C4C /* HBProtocol.c in Sources */ = {isa = PBXBuildFile; fileRef = 28FC675DA7D58A0B89791A0B /* HBProtocol.c */; };
 		4C083A260F99151EFA032874 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = BC0847BDA5DE1A32A6B3916B /* Assets.xcassets */; };
 		4E4F38A8910124D7A2A056ED /* CameraViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = 569AFAA9464FA68DF6A7AABD /* CameraViewController.m */; };
+		27339C0B004B64700B560BF0 /* GXCameraPresetView.m in Sources */ = {isa = PBXBuildFile; fileRef = F5264F07CE3FD15C920CD166 /* GXCameraPresetView.m */; };
 		8FC09F859718C58D9FA08890 /* System/Library/Frameworks/ImageIO.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 9CFA0EE34D7252BA885E40E3 /* System/Library/Frameworks/ImageIO.framework */; };
 		9F12E10030C3ACF60091610B /* LocalNetworkPrivacy.m in Sources */ = {isa = PBXBuildFile; fileRef = 9F12E0FE30C3ACF60091610B /* LocalNetworkPrivacy.m */; };
 		A11E6F89F39063701CDE543A /* GXBoardControlClientTests.m in Sources */ = {isa = PBXBuildFile; fileRef = F5B53CB60C85D3A708832158 /* GXBoardControlClientTests.m */; };
@@ -44,6 +45,7 @@
 		316B099BF8CFFA5CBF6F5388 /* AppDelegate.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = AppDelegate.h; sourceTree = "<group>"; };
 		4EF5F27FC2840F4EF5595DEE /* BL616CameraTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = BL616CameraTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		569AFAA9464FA68DF6A7AABD /* CameraViewController.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = CameraViewController.m; sourceTree = "<group>"; };
+		F5264F07CE3FD15C920CD166 /* GXCameraPresetView.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = GXCameraPresetView.m; sourceTree = "<group>"; };
 		5718BA8B2965F0F686C8E55B /* BL616Camera.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = BL616Camera.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		78C2CF01F44FC0E09678A731 /* main.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = main.m; sourceTree = "<group>"; };
 		9CFA0EE34D7252BA885E40E3 /* System/Library/Frameworks/ImageIO.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; path = System/Library/Frameworks/ImageIO.framework; sourceTree = SDKROOT; };
@@ -54,6 +56,7 @@
 		A7B6004A1B17E60F8D4C9884 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		ACF72BC641381E61E4F17E87 /* JPEGRenderer.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = JPEGRenderer.h; sourceTree = "<group>"; };
 		AE5634A8A20AAC9BD95B2933 /* CameraViewController.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = CameraViewController.h; sourceTree = "<group>"; };
+		767964865F73BD0FA6FA1E59 /* GXCameraPresetView.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = GXCameraPresetView.h; sourceTree = "<group>"; };
 		B4B5BABF2DDB455E44208CA4 /* System/Library/Frameworks/UIKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; path = System/Library/Frameworks/UIKit.framework; sourceTree = SDKROOT; };
 		BC0847BDA5DE1A32A6B3916B /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		BD80A600F9095768E5543FD4 /* GXBoardControlViewController.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = GXBoardControlViewController.h; sourceTree = "<group>"; };
@@ -165,7 +168,9 @@
 			isa = PBXGroup;
 			children = (
 				AE5634A8A20AAC9BD95B2933 /* CameraViewController.h */,
+				767964865F73BD0FA6FA1E59 /* GXCameraPresetView.h */,
 				569AFAA9464FA68DF6A7AABD /* CameraViewController.m */,
+				F5264F07CE3FD15C920CD166 /* GXCameraPresetView.m */,
 				BD80A600F9095768E5543FD4 /* GXBoardControlViewController.h */,
 				EBCD355FFF2DA1AAC978CE17 /* GXBoardControlViewController.m */,
 			);
@@ -324,6 +329,7 @@
 				47086563011B1AF7C56DF86B /* GXBoardControlClient.m in Sources */,
 				DD0F733C415D20C38A516783 /* HBUDPClient.m in Sources */,
 				4E4F38A8910124D7A2A056ED /* CameraViewController.m in Sources */,
+				27339C0B004B64700B560BF0 /* GXCameraPresetView.m in Sources */,
 				FA54DB3132EDC98561182AD3 /* GXBoardControlViewController.m in Sources */,
 				10B88D15C01B5C841E501C1D /* JPEGRenderer.m in Sources */,
 			);

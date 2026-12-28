@@ -4,6 +4,9 @@
 #import <arpa/inet.h>
 #import <stdlib.h>
 
+NSString * const GXCameraHost = @"192.168.32.1";
+NSString * const GXLegacyCameraHost = @"192.168.169.1";
+
 static uint64_t HBNow(void) { return (uint64_t)(NSProcessInfo.processInfo.systemUptime * 1000.0); }
 
 static NSString *HBIndexList(const HBFrame *frame, BOOL received) {
@@ -318,6 +321,8 @@ static uint64_t HBP95Milliseconds(NSMutableData *samples) {
         if (self->_state != HBClientReady) return;
         self->_generation++;
         [self resetReceiver];
+        // 每次开启都按已绑定会话的设备地址设置，避免重新开流或切换摄像板后沿用旧状态。
+        self->_receiver.restore_fragment_tail = [self->_deviceHost isEqualToString:GXCameraHost];
         self->_pendingJPEG = nil;
         self->_lastDelivered = 0;
         self->_seenFirstFragment = NO;

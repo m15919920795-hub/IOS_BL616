@@ -1,5 +1,6 @@
 #import "GXBoardControlViewController.h"
 #import "GXBoardControlClient.h"
+#import "GXCameraPresetView.h"
 
 typedef NS_ENUM(NSInteger, GXBoardAction) {
     GXBoardActionSSID,
@@ -28,21 +29,15 @@ static NSString *GXBoardHex(NSData *data, NSUInteger limit) {
     if (length < data.length) [hex appendString:@" …"];
     return hex;
 }
-static NSString * const GXBoardHostKey = @"boardControlHost";
-static NSString * const GXBoardRemotePortKey = @"boardControlRemotePort";
-static NSString * const GXBoardLocalPortKey = @"boardControlLocalPort";
 
 @interface GXBoardControlViewController () <UITextFieldDelegate>
 @end
 
 @implementation GXBoardControlViewController {
-    NSString *_defaultHost, *_replyHost;
-    uint16_t _replyPort;
-    uint16_t _defaultPort;
+    GXCameraPresetView *_preset;
     GXBoardControlClient *_client;
-    UITextField *_deviceIP, *_devicePort, *_localPort, *_prefixField;
+    UITextField *_prefixField;
     UIButton *_connect, *_disconnect;
-    UIStackView *_connectionSettings;
     UILabel *_connectionStatus, *_operationStatus;
     NSMutableArray<UIButton *> *_buttons;
     NSMutableDictionary<NSNumber *, UILabel *> *_results;
@@ -56,11 +51,10 @@ static NSString * const GXBoardLocalPortKey = @"boardControlLocalPort";
     NSTimeInterval _vehicleRXDisplayedAt;
 }
 
-- (instancetype)initWithHost:(NSString *)host port:(uint16_t)port {
+- (instancetype)initWithPresetView:(GXCameraPresetView *)presetView {
     self = [super initWithNibName:nil bundle:nil];
     if (self) {
-        _defaultHost = [host copy];
-        _defaultPort = port;
+        _preset = presetView;
         _client = [[GXBoardControlClient alloc] init];
         _replies = [NSMutableArray array];
         self.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
@@ -230,15 +224,6 @@ static NSString * const GXBoardLocalPortKey = @"boardControlLocalPort";
     return pair;
 }
 
-- (UIStackView *)labeledField:(UITextField *)field {
-    UILabel *label = [self statusLabelWithText:field.accessibilityLabel];
-    label.textColor = UIColor.secondaryLabelColor;
-    UIStackView *column = [[UIStackView alloc] initWithArrangedSubviews:@[label, field]];
-    column.axis = UILayoutConstraintAxisVertical;
-    column.spacing = 3;
-    return column;
-}
-
 - (UIButton *)buttonWithTitle:(NSString *)title identifier:(NSString *)identifier selector:(SEL)selector {
     UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
     UIButtonConfiguration *style = [UIButtonConfiguration tintedButtonConfiguration];
@@ -252,28 +237,13 @@ static NSString * const GXBoardLocalPortKey = @"boardControlLocalPort";
 }
 
 - (void)addConnectionControlsToStack:(UIStackView *)stack {
-    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
-    _deviceIP = [self fieldWithText:([defaults stringForKey:GXBoardHostKey] ?: _defaultHost)
-                             label:@"设备 IP" identifier:@"boardDeviceIP"];
-    NSString *port = [NSString stringWithFormat:@"%u", (unsigned)_defaultPort];
-    _devicePort = [self fieldWithText:([defaults stringForKey:GXBoardRemotePortKey] ?: port)
-                               label:@"设备端口" identifier:@"boardDevicePort"];
-    _localPort = [self fieldWithText:([defaults stringForKey:GXBoardLocalPortKey] ?: @"7080")
-                              label:@"本地端口" identifier:@"boardLocalPort"];
-    for (UITextField *field in @[_deviceIP, _devicePort, _localPort]) {
-        field.keyboardType = UIKeyboardTypeNumbersAndPunctuation;
-    }
-
+    [stack addArrangedSubview:_preset];
     _connect = [self buttonWithTitle:@"连接" identifier:@"boardConnect" selector:@selector(connectTapped)];
     _disconnect = [self buttonWithTitle:@"断开" identifier:@"boardDisconnect" selector:@selector(disconnectControl)];
     _connectionStatus = [self statusLabelWithText:@"控制未连接"];
     _connectionStatus.accessibilityIdentifier = @"boardConnectionStatus";
 
-    UIStackView *ports = [self pairWithFirst:[self labeledField:_devicePort] second:[self labeledField:_localPort]];
-    _connectionSettings = [[UIStackView alloc] initWithArrangedSubviews:@[[self labeledField:_deviceIP], ports, _connect]];
-    _connectionSettings.axis = UILayoutConstraintAxisVertical;
-    _connectionSettings.spacing = 8;
-    [stack addArrangedSubview:_connectionSettings];
+    [stack addArrangedSubview:_connect];
 
     UIStackView *statusRow = [[UIStackView alloc] initWithArrangedSubviews:@[_connectionStatus, _disconnect]];
     statusRow.alignment = UIStackViewAlignmentCenter;
@@ -376,47 +346,31 @@ static NSString * const GXBoardLocalPortKey = @"boardControlLocalPort";
     [stack addArrangedSubview:row];
 }
 
-- (BOOL)readPort:(NSString *)text allowZero:(BOOL)zero value:(uint16_t *)value {
-    NSCharacterSet *invalid = [NSCharacterSet characterSetWithCharactersInString:@"0123456789"].invertedSet;
-    if (!text.length || text.length > 5 || [text rangeOfCharacterFromSet:invalid].location != NSNotFound ||
-        text.integerValue > UINT16_MAX || (!zero && text.integerValue == 0)) return NO;
-    *value = (uint16_t)text.integerValue;
-    return YES;
+- (void)clearDeviceResults {
+    // 切换组合后不再显示上一台设备的查询结果、串口数据和待写入前缀。
+    [_replies removeAllObjects];
+    _replyLog.text = @"";
+    _prefixField.text = @"";
+    _operationStatus.hidden = YES;
+    for (UILabel *result in _results.allValues) {
+        result.text = @"";
+        result.accessibilityValue = nil;
+    }
+    _vehicleRXBytes = 0;
+    _latestVehicleRX = nil;
+    _vehicleRXDisplayedAt = 0;
+    _connectionStatus.text = @"控制未连接";
+    [self updateVehicleRXStatus];
 }
 
 - (void)connectTapped {
     [self.view endEditing:YES];
-    uint16_t remotePort, localPort;
-    if (![self readPort:_devicePort.text allowZero:NO value:&remotePort] ||
-        ![self readPort:_localPort.text allowZero:YES value:&localPort]) {
-        [self showConnectionStatus:@"设备端口应为 1–65535，本地端口可填 0 自动分配。"];
-        return;
-    }
-
-    NSString *host = [(_deviceIP.text ?: @"") stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
     NSError *error = nil;
-    if (![_client connectToHost:host remotePort:remotePort localPort:localPort error:&error]) {
+    if (![_client connectToHost:_preset.host remotePort:_preset.remotePort localPort:_preset.localPort error:&error]) {
         [self showConnectionStatus:error.localizedDescription ?: @"无法建立 UDP 控制连接。"];
         return;
     }
-
-    if (_replyHost && (![_replyHost isEqualToString:host] || _replyPort != remotePort)) {
-        // 改为另一台设备时，清空上一个设备的回复和结果。
-        [_replies removeAllObjects];
-        _replyLog.text = @"";
-        for (UILabel *result in _results.allValues) {
-            result.text = @"";
-            result.accessibilityValue = nil;
-        }
-    }
-    _replyHost = host;
-    _replyPort = remotePort;
     _operationStatus.hidden = YES;
-    _deviceIP.text = host;
-    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
-    [defaults setObject:host forKey:GXBoardHostKey];
-    [defaults setObject:_devicePort.text forKey:GXBoardRemotePortKey];
-    [defaults setObject:_localPort.text forKey:GXBoardLocalPortKey];
     [self showConnectionStatus:[NSString stringWithFormat:@"UDP 就绪 · 本地端口 %u", (unsigned)_client.localPort]];
 }
 
@@ -432,14 +386,15 @@ static NSString * const GXBoardLocalPortKey = @"boardControlLocalPort";
 
 - (void)showConnectionStatus:(NSString *)text {
     _connectionStatus.text = text;
+    if (self.connectionChanged) self.connectionChanged(_client.isConnected);
     [self updateControls];
     [self updateVehicleRXStatus];
 }
 
 - (void)updateControls {
     BOOL connected = _client.isConnected;
-    _deviceIP.enabled = _devicePort.enabled = _localPort.enabled = _connect.enabled = !connected;
-    _connectionSettings.hidden = connected;
+    _connect.enabled = !connected;
+    _connect.hidden = connected;
     _disconnect.hidden = !connected;
     _disconnect.enabled = connected;
     BOOL canSend = connected && !_activeAction;

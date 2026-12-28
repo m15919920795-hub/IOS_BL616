@@ -206,7 +206,41 @@ static void fragment_log(void) {
     assert(hb_expected_sequence(&r) == 0);
 }
 
+// 同一个接收器先收新版再收旧版。覆盖一字节尾片、短尾片、整片和补发。
+static void fragment_tail_roundtrip(void) {
+    HBReceiver r = {0};
+    uint8_t p[HB_HEADER_SIZE + HB_FRAGMENT_SIZE], original[sizeof(p)];
+    HBFrame *frame;
+    for (unsigned mode = 0; mode < 2; mode++) {
+        if (!mode) r.restore_fragment_tail = true;
+        else assert(!r.restore_fragment_tail);
+        for (uint32_t tail = 1; tail <= HB_FRAGMENT_SIZE; tail++) {
+            uint32_t size = HB_FRAGMENT_SIZE + tail;
+            uint64_t now = 5 * tail;
+            size_t n = packet(p, tail, size, 1);
+            if (!mode) p[n - 1] ^= 0xAA;
+            memcpy(original, p, n);
+            assert(hb_receiver_feed(&r, p, n, now, &frame) == HB_STORED);
+            assert(hb_frame_take_ack(&r, frame, now) && frame->bitmap[0] == 2);
+            assert(hb_receiver_feed(&r, p, n, now + 1, &frame) == HB_DUPLICATE);
+            assert(memcmp(original, p, n) == 0);
+
+            n = packet(p, tail, size, 0);
+            if (!mode) p[n - 1] ^= 0xAA;
+            assert(hb_receiver_feed(&r, p, n, now + 2, &frame) == HB_COMPLETE);
+            assert(hb_receiver_feed(&r, p, n, now + 3, &frame) == HB_DUPLICATE);
+            for (uint32_t i = 0; i < size; i++) assert(frame->bytes[i] == (uint8_t)(i * 31));
+            hb_frame_release_payload(frame);
+        }
+        packet(p, 1025, 1, 0);
+        p[2] = HB_HEADER_SIZE;
+        assert(hb_receiver_feed(&r, p, HB_HEADER_SIZE, 6000, &frame) == HB_INVALID);
+        hb_receiver_reset(&r);
+    }
+}
+
 int main(void) {
+    fragment_tail_roundtrip();
     fragment_log();
     commands_and_ack(); reassembly(); ack_timing(); boundaries();
     puts("HiBooster wire / reassembly / malformed input tests passed");

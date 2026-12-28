@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -159,6 +160,32 @@ def build():
             "BL616Camera.xcodeproj/xcshareddata/xcschemes/BL616Camera.xcscheme": scheme}
 
 
+def check_xcode_targets(project):
+    """Xcode 重排工程并保存真机签名后，按目标核对源文件和资源引用。"""
+    # 只解析工程中的对象引用，避免通过文件名注释误判已加入编译目标。
+    text = re.sub(r"/\*.*?\*/", "", project, flags=re.S)
+    objects = dict(re.findall(r"^\t\t([0-9A-F]{24})\s*=\s*\{(.*?)\};\s*$", text, re.M | re.S))
+
+    def field(obj, key):
+        match = re.search(rf"\b{key}\s*=\s*([^;]+);", objects[obj])
+        if not match:
+            raise SystemExit(f"Missing {key} in Xcode object {obj}")
+        return match.group(1).strip().strip('"')
+
+    for target in ("app", "test"):
+        phases = field(ident(target), "buildPhases")
+        for kind in ("sources", "resources"):
+            phase = ident(target + kind)
+            if phase not in phases:
+                raise SystemExit(f"Missing {kind} phase for {target}")
+            refs = re.findall(r"[0-9A-F]{24}", field(phase, "files"))
+            actual = sorted(field(field(ref, "fileRef"), "path") for ref in refs)
+            expected = sorted(OBJECTS[OBJECTS[ref]["fileRef"]]["path"]
+                              for ref in OBJECTS[phase]["files"])
+            if actual != expected:
+                raise SystemExit(f"{target} {kind} mismatch: expected {expected}, found {actual}")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--check", action="store_true")
@@ -166,7 +193,10 @@ if __name__ == "__main__":
     for name, content in build().items():
         path = ROOT / name
         if args.check:
-            if not path.exists() or path.read_text() != content:
+            actual = path.read_text() if path.exists() else ""
+            if path.suffix == ".pbxproj" and "/* Begin PBXNativeTarget section */" in actual:
+                check_xcode_targets(actual)
+            elif actual != content:
                 raise SystemExit(f"Regenerate project: python3 tools/generate_project.py ({name})")
         else:
             path.parent.mkdir(parents=True, exist_ok=True)

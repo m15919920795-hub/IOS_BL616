@@ -1,6 +1,7 @@
 #import "CameraViewController.h"
 #import "GXBoardControlClient.h"
 #import "GXBoardControlViewController.h"
+#import "GXCameraPresetView.h"
 #import "HBUDPClient.h"
 #import "JPEGRenderer.h"
 #import "LocalNetworkPrivacy.h"
@@ -20,7 +21,8 @@ typedef NS_ENUM(NSUInteger, GXCameraPanel) {
     HBUDPClient *_client;
     GXBoardControlViewController *_boardControlPage;
     JPEGRenderer *_renderer;
-    UITextField *_host, *_remotePort, *_localPort;
+    GXCameraPresetView *_streamPreset, *_controlPreset;
+    BOOL _controlConnected;
     UIButton *_connect, *_disconnect, *_start, *_stop;
     UIStackView *_previewControls;
     UIVisualEffectView *_controlsPanel;
@@ -126,21 +128,18 @@ typedef NS_ENUM(NSUInteger, GXCameraPanel) {
         [stack.trailingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.trailingAnchor constant:-16],
         [stack.widthAnchor constraintEqualToAnchor:scroll.frameLayoutGuide.widthAnchor constant:-32]
     ]];
-    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
-    // Apply the test board's ports once, including installs with the old defaults saved.
-    if ([defaults integerForKey:@"portDefaultsVersion"] < 1) {
-        if ([[defaults stringForKey:@"remotePort"] isEqualToString:@"8800"])
-            [defaults setObject:@"8801" forKey:@"remotePort"];
-        if ([[defaults stringForKey:@"localPort"] isEqualToString:@"9000"])
-            [defaults setObject:@"1235" forKey:@"localPort"];
-        [defaults setInteger:1 forKey:@"portDefaultsVersion"];
-    }
-    _host = [self field:([defaults stringForKey:@"deviceIP"] ?: @"192.168.169.1") numeric:NO];
-    _remotePort = [self field:([defaults stringForKey:@"remotePort"] ?: @"8801") numeric:YES];
-    _localPort = [self field:([defaults stringForKey:@"localPort"] ?: @"1235") numeric:YES];
-    [stack addArrangedSubview:[self row:@"设备 IP" field:_host]];
-    [stack addArrangedSubview:[self row:@"设备端口" field:_remotePort]];
-    [stack addArrangedSubview:[self row:@"本地端口" field:_localPort]];
+    NSArray<NSString *> *hosts = @[GXCameraHost, GXLegacyCameraHost];
+    _streamPreset = [[GXCameraPresetView alloc] initWithHosts:hosts remotePort:8801 localPort:1235
+                                                 identifier:@"streamPreset"];
+    _controlPreset = [[GXCameraPresetView alloc] initWithHosts:hosts remotePort:GXBoardControlPort
+                                                    localPort:GXBoardControlPort identifier:@"boardPreset"];
+    // 原先可手输的地址和端口不再参与连接，第一次使用固定组合时默认选择新版。
+    NSInteger saved = [NSUserDefaults.standardUserDefaults integerForKey:@"cameraPresetIndex"];
+    _streamPreset.selectedIndex = _controlPreset.selectedIndex = saved;
+    __weak CameraViewController *weakSelf = self;
+    _streamPreset.selectionChanged = ^(NSInteger index) { [weakSelf selectCameraPreset:index]; };
+    _controlPreset.selectionChanged = _streamPreset.selectionChanged;
+    [stack addArrangedSubview:_streamPreset];
     _connect = [self button:@"连接 UDP" action:@selector(connectTapped)];
     _disconnect = [self button:@"断开 UDP" action:@selector(disconnectTapped)];
     _start = [self button:@"开启图传" action:@selector(startTapped)];
@@ -210,21 +209,6 @@ typedef NS_ENUM(NSUInteger, GXCameraPanel) {
     UILabel *label = [[UILabel alloc] init]; label.text = text; label.numberOfLines = 0;
     label.font = [UIFont systemFontOfSize:size]; return label;
 }
-- (UITextField *)field:(NSString *)value numeric:(BOOL)numeric {
-    UITextField *field = [[UITextField alloc] init]; field.text = value;
-    field.borderStyle = UITextBorderStyleRoundedRect;
-    field.keyboardType = numeric ? UIKeyboardTypeNumberPad : UIKeyboardTypeNumbersAndPunctuation;
-    field.autocorrectionType = UITextAutocorrectionTypeNo;
-    field.autocapitalizationType = UITextAutocapitalizationTypeNone;
-    return field;
-}
-- (UIStackView *)row:(NSString *)title field:(UITextField *)field {
-    UILabel *label = [self label:title size:15];
-    [label.widthAnchor constraintEqualToConstant:80].active = YES;
-    field.accessibilityLabel = title;
-    UIStackView *row = [[UIStackView alloc] initWithArrangedSubviews:@[label, field]];
-    row.spacing = 12; return row;
-}
 - (UIButton *)button:(NSString *)title action:(SEL)action {
     UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
     UIButtonConfiguration *configuration = [UIButtonConfiguration filledButtonConfiguration];
@@ -248,23 +232,18 @@ typedef NS_ENUM(NSUInteger, GXCameraPanel) {
     [button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
     return button;
 }
-- (BOOL)readPort:(UITextField *)field allowZero:(BOOL)zero value:(uint16_t *)value {
-    NSString *text = field.text ?: @"";
-    NSCharacterSet *invalid = [[NSCharacterSet characterSetWithCharactersInString:@"0123456789"] invertedSet];
-    if (!text.length || text.length > 5 || [text rangeOfCharacterFromSet:invalid].location != NSNotFound ||
-        text.integerValue > 65535 || (!zero && text.integerValue == 0)) return NO;
-    *value = (uint16_t)text.integerValue; return YES;
+- (void)selectCameraPreset:(NSInteger)index {
+    _streamPreset.selectedIndex = _controlPreset.selectedIndex = index;
+    [NSUserDefaults.standardUserDefaults setInteger:index forKey:@"cameraPresetIndex"];
+    [_boardControlPage clearDeviceResults];
+    _status.text = @"未连接";
 }
+
 - (void)connectTapped {
-    [self hideKeyboard]; uint16_t remote, local;
-    if (![self readPort:_remotePort allowZero:NO value:&remote] || ![self readPort:_localPort allowZero:YES value:&local]) {
-        _status.text = @"设备端口应为 1–65535，本地端口可为 0（自动分配）"; return;
-    }
-    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
-    [defaults setObject:_host.text forKey:@"deviceIP"];
-    [defaults setObject:_remotePort.text forKey:@"remotePort"];
-    [defaults setObject:_localPort.text forKey:@"localPort"];
-    [_client connectToHost:_host.text ?: @"" remotePort:remote localPort:local];
+    // 在异步绑定开始前就锁定两个选择器，防止快速点击切换地址。
+    _clientState = HBClientConnecting;
+    [self updateControls:_clientState];
+    [_client connectToHost:_streamPreset.host remotePort:_streamPreset.remotePort localPort:_streamPreset.localPort];
 }
 - (void)disconnectTapped { [_client disconnect]; }
 - (void)startTapped { [_client startVideo]; }
@@ -465,9 +444,11 @@ typedef NS_ENUM(NSUInteger, GXCameraPanel) {
 
 - (void)openBoardControl {
     if (!_boardControlPage) {
-        NSString *host = [(_host.text ?: @"") stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-        _boardControlPage = [[GXBoardControlViewController alloc] initWithHost:host port:GXBoardControlPort];
+        _boardControlPage = [[GXBoardControlViewController alloc] initWithPresetView:_controlPreset];
         __weak CameraViewController *weakSelf = self;
+        _boardControlPage.connectionChanged = ^(BOOL connected) {
+            [weakSelf controlConnectionChanged:connected];
+        };
         _boardControlPage.closeHandler = ^{
             [weakSelf setVisiblePanel:GXCameraPanelNone];
         };
@@ -499,9 +480,17 @@ typedef NS_ENUM(NSUInteger, GXCameraPanel) {
     [_boardControlPage disconnectControl];
 }
 
+- (void)controlConnectionChanged:(BOOL)connected {
+    _controlConnected = connected;
+    [self updateControls:_clientState];
+}
+
 - (void)updateControls:(HBClientState)state {
     BOOL editable = state == HBClientDisconnected;
-    _host.enabled = editable; _remotePort.enabled = editable; _localPort.enabled = editable;
+    // 两个 UDP 会话独立建立，任一会话占用地址时禁止切换摄像板。
+    BOOL canSwitch = editable && !_controlConnected;
+    [_streamPreset setSelectionEnabled:canSwitch];
+    [_controlPreset setSelectionEnabled:canSwitch];
     _connect.enabled = editable;
     _disconnect.enabled = !editable && state != HBClientDisconnecting;
     _start.enabled = state == HBClientReady;

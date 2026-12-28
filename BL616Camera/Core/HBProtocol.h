@@ -43,6 +43,7 @@ typedef struct {
     HBFrame frames[HB_FRAME_SLOTS];
     uint64_t retired_through, newest_fragment, newest_complete;
     HBFragment evicted;
+    bool restore_fragment_tail;
     uint64_t dropped;
 } HBReceiver;
 typedef enum { HB_INVALID, HB_STORED, HB_DUPLICATE, HB_COMPLETE, HB_OLD, HB_NO_MEMORY } HBResult;

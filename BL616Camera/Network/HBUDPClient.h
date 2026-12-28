@@ -1,6 +1,9 @@
 #import <Foundation/Foundation.h>
 
 NS_ASSUME_NONNULL_BEGIN
+FOUNDATION_EXPORT NSString * const GXCameraHost;
+FOUNDATION_EXPORT NSString * const GXLegacyCameraHost;
+
 typedef NS_ENUM(NSInteger, HBClientState) {
     HBClientDisconnected, HBClientConnecting, HBClientReady,
     HBClientStarting, HBClientStreaming, HBClientStopping, HBClientDisconnecting

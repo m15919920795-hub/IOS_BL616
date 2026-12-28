@@ -1,5 +1,6 @@
 #import <XCTest/XCTest.h>
 #import "CameraViewController.h"
+#import "GXCameraPresetView.h"
 #import "GXBoardControlClient.h"
 #import "GXBoardControlViewController.h"
 #import "HBUDPClient.h"
@@ -367,18 +368,49 @@ static UIView *GXTestView(UIView *root, NSString *identifier) {
     XCTAssertEqual(preview.image, image);
 }
 
-- (void)testControlPageUsesInlinePrefixAndIndependentSessionWithReplyLog {
+- (void)testCameraPresetsShareSelectionAndLockWhileStreaming {
     NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
-    NSDictionary *saved = defaults.dictionaryRepresentation;
+    NSString *key = @"cameraPresetIndex";
+    id saved = [defaults objectForKey:key];
     [self addTeardownBlock:^{
-        for (NSString *key in @[@"boardControlHost", @"boardControlRemotePort", @"boardControlLocalPort"]) {
-            if (saved[key]) [defaults setObject:saved[key] forKey:key];
-            else [defaults removeObjectForKey:key];
-        }
+        if (saved) [defaults setObject:saved forKey:key];
+        else [defaults removeObjectForKey:key];
     }];
-    [defaults removeObjectForKey:@"boardControlLocalPort"];
-    GXBoardControlViewController *page =
-        [[GXBoardControlViewController alloc] initWithHost:@"127.0.0.1" port:self.server.localPort];
+    [defaults removeObjectForKey:key];
+    CameraViewController *camera = [[CameraViewController alloc] init];
+    [camera loadViewIfNeeded];
+    UISegmentedControl *stream = (UISegmentedControl *)GXTestView(camera.view, @"streamPreset");
+    UILabel *video = (UILabel *)GXTestView(camera.view, @"streamPresetEndpoint");
+    XCTAssertEqual(stream.numberOfSegments, 2u);
+    XCTAssertEqual(stream.selectedSegmentIndex, 0);
+    XCTAssertTrue([video.text containsString:@"192.168.32.1"]);
+    XCTAssertTrue([video.text containsString:@"8801"] && [video.text containsString:@"1235"]);
+    stream.selectedSegmentIndex = 1;
+    [stream sendActionsForControlEvents:UIControlEventValueChanged];
+    [(UIButton *)GXTestView(camera.view, @"boardControl") sendActionsForControlEvents:UIControlEventTouchUpInside];
+    UISegmentedControl *board = (UISegmentedControl *)GXTestView(camera.view, @"boardPreset");
+    UILabel *control = (UILabel *)GXTestView(camera.view, @"boardPresetEndpoint");
+    XCTAssertEqual(board.selectedSegmentIndex, 1);
+    XCTAssertTrue([control.text containsString:@"192.168.169.1"]);
+    XCTAssertEqual([control.text componentsSeparatedByString:@"7080"].count, 3u);
+    XCTAssertEqual([defaults integerForKey:key], 1);
+    board.selectedSegmentIndex = 0;
+    [board sendActionsForControlEvents:UIControlEventValueChanged];
+    XCTAssertEqual(stream.selectedSegmentIndex, 0);
+    XCTAssertTrue([video.text containsString:@"192.168.32.1"]);
+    HBUDPClient *client = [[HBUDPClient alloc] init];
+    [(id<HBUDPClientDelegate>)camera client:client didUpdateStatus:@{@"state": @(HBClientStreaming)}];
+    XCTAssertFalse(board.enabled || stream.enabled);
+    [(id<HBUDPClientDelegate>)camera client:client didUpdateStatus:@{@"state": @(HBClientDisconnected)}];
+    XCTAssertTrue(board.enabled && stream.enabled);
+}
+
+- (void)testControlPageUsesInlinePrefixAndIndependentSessionWithReplyLog {
+    GXCameraPresetView *preset = [[GXCameraPresetView alloc] initWithHosts:@[@"127.0.0.1", @"127.0.0.2"]
+                                                               remotePort:self.server.localPort localPort:0
+                                                               identifier:@"boardPreset"];
+    GXBoardControlViewController *page = [[GXBoardControlViewController alloc] initWithPresetView:preset];
+    page.connectionChanged = ^(BOOL connected) { [preset setSelectionEnabled:!connected]; };
     [page loadViewIfNeeded];
 
     for (NSString *identifier in @[@"boardSSID", @"boardQuerySSID", @"boardSetZero", @"boardSetHalf", @"boardQueryRotation",
@@ -394,20 +426,13 @@ static UIView *GXTestView(UIView *root, NSString *identifier) {
     }
     UITextView *log = (UITextView *)GXTestView(page.view, @"boardReplyLog");
     XCTAssertEqualObjects(log.text, @"");
-    UITextField *ip = (UITextField *)GXTestView(page.view, @"boardDeviceIP");
-    UITextField *targetPort = (UITextField *)GXTestView(page.view, @"boardDevicePort");
-    UITextField *localPort = (UITextField *)GXTestView(page.view, @"boardLocalPort");
-    XCTAssertEqualObjects(localPort.text, @"7080");
+    UISegmentedControl *selector = (UISegmentedControl *)GXTestView(page.view, @"boardPreset");
     UIButton *connect = (UIButton *)GXTestView(page.view, @"boardConnect");
     UIButton *disconnect = (UIButton *)GXTestView(page.view, @"boardDisconnect");
     XCTAssertFalse(disconnect.enabled);
-    ip.text = @"127.0.0.1";
-    targetPort.text = [NSString stringWithFormat:@"%u", (unsigned)self.server.localPort];
-    localPort.text = @"0";
     [connect sendActionsForControlEvents:UIControlEventTouchUpInside];
-    XCTAssertFalse(ip.enabled);
+    XCTAssertFalse(selector.enabled);
     XCTAssertTrue(disconnect.enabled);
-    XCTAssertEqualObjects([defaults stringForKey:@"boardControlLocalPort"], @"0");
 
     NSString *prefix = @"GX-WiFi-";
     ((UITextField *)GXTestView(page.view, @"boardPrefixField")).text = prefix;
@@ -477,7 +502,7 @@ static UIView *GXTestView(UIView *root, NSString *identifier) {
     [self waitForExpectations:@[self.received, rebootShown] timeout:4];
     XCTAssertEqualObjects(log.text, expectedLog);
     [disconnect sendActionsForControlEvents:UIControlEventTouchUpInside];
-    XCTAssertTrue(ip.enabled);
+    XCTAssertTrue(selector.enabled);
     XCTAssertTrue(connect.enabled);
     XCTAssertFalse(((UIButton *)GXTestView(page.view, @"boardQueryRotation")).enabled);
 }

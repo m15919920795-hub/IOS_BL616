@@ -132,7 +132,10 @@ HBResult hb_receiver_feed(HBReceiver *r, const uint8_t *data, size_t size,
         return HB_DUPLICATE;
     }
     if (slot->bitmap[f.index / 8] & (1u << (f.index % 8))) return HB_DUPLICATE;
-    memcpy(slot->bytes + (size_t)f.index * HB_FRAGMENT_SIZE, f.payload, f.payload_size);
+    uint8_t *destination = slot->bytes + (size_t)f.index * HB_FRAGMENT_SIZE;
+    memcpy(destination, f.payload, f.payload_size);
+    // 解析已保证至少有一个 JPEG 字节。通过去重后仅还原新写入的分片，保留原始报文。
+    if (r->restore_fragment_tail) destination[f.payload_size - 1] ^= 0xAA;
     slot->bitmap[f.index / 8] |= (uint8_t)(1u << (f.index % 8));
     slot->received++;
     if (slot->received == f.count) {
