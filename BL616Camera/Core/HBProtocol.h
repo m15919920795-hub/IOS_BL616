@@ -8,7 +8,12 @@
 enum { HB_HEADER_SIZE = 56, HB_FRAGMENT_SIZE = 1024,
        HB_MAX_FRAME_SIZE = 512 * 1024, HB_MAX_FRAGMENTS = 512,
        HB_BITMAP_SIZE = HB_MAX_FRAGMENTS / 8, HB_FRAME_SLOTS = 4,
-       HB_PARTIAL_RETRY_MS = 12, HB_ADVANCE_RETRY_MS = 80, HB_FRAME_TIMEOUT_MS = 100 };
+       HB_PARTIAL_RETRY_MS = 12, HB_ADVANCE_RETRY_MS = 80, HB_FRAME_TIMEOUT_MS = 100,
+       HB_B_ACK_HEADER_SIZE = 88,
+       HB_B_CONTROL_OFFSET = 18, HB_B_ACK_SUFFIX_OFFSET = 80,
+       HB_B_CONTROL_MAX_SIZE = HB_B_ACK_SUFFIX_OFFSET - HB_B_CONTROL_OFFSET,
+       HB_ACK_ITEM_HEADER_SIZE = 16,
+       HB_ACK_MAX_SIZE = HB_B_ACK_HEADER_SIZE + 2 * HB_ACK_ITEM_HEADER_SIZE + HB_BITMAP_SIZE };
 
 typedef enum { HB_ACK_PARTIAL = 0, HB_ACK_COMPLETE = 1, HB_ACK_DROP = 2 } HBAckStatus;
 typedef struct {
@@ -38,6 +43,15 @@ typedef struct {
     uint8_t first_request_bitmap[HB_BITMAP_SIZE];
     HBAckStatus status;
 } HBFrame;
+
+typedef struct {
+    const uint8_t *bytes;
+    size_t length;
+    uint32_t sequence;
+} HBAckControl;
+
+// B 固件串口透传。调度仍由 hb_frame_take_ack 管理。
+size_t hb_write_b_ack(uint8_t *out, size_t capacity, const HBFrame *frame, const HBAckControl *control);
 
 typedef struct {
     HBFrame frames[HB_FRAME_SLOTS];

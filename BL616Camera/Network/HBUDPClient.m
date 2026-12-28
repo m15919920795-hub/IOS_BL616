@@ -37,6 +37,9 @@ static uint64_t HBP95Milliseconds(NSMutableData *samples) {
     NSData *_commandAddress;
     NSString *_deviceHost, *_lastSource, *_firstPacket;
     HBReceiver _receiver;
+    BOOL _usesBAcks;
+    NSData *_txControlData;
+    uint32_t _bControlSequence;
     HBClientState _state;
     uint64_t _generation, _startAt, _startDeadline, _lastStart, _stopUntil;
     uint64_t _lastFrame, _lastPublished, _lastDelivered;
@@ -219,6 +222,9 @@ static uint64_t HBP95Milliseconds(NSMutableData *samples) {
 }
 
 - (void)resetReceiver {
+    _usesBAcks = NO;
+    _txControlData = nil;
+    _bControlSequence = 0;
     if (_windowStart) {
         uint64_t now = HBNow();
         [self advanceStatisticsAt:now];
@@ -396,10 +402,40 @@ static uint64_t HBP95Milliseconds(NSMutableData *samples) {
     });
 }
 
+- (BOOL)setTXControlData:(NSData *)data {
+    if (data && (!data.length || data.length > HB_B_CONTROL_MAX_SIZE)) return NO;
+    NSData *payload = [data copy];
+    __block BOOL accepted = YES;
+    dispatch_sync(_queue, ^{
+        if (payload && self->_state != HBClientStreaming) {
+            accepted = NO;
+            return;
+        }
+        if (payload) self->_usesBAcks = YES;
+        if (!payload && self->_txControlData) {
+            // A single control sequence update marks the end of control.
+            self->_bControlSequence++;
+        }
+        self->_txControlData = payload;
+    });
+    return accepted;
+}
+
 - (void)ackFrame:(HBFrame *)frame {
-    uint8_t bytes[48 + HB_BITMAP_SIZE];
-    size_t length = hb_write_ack(bytes, sizeof(bytes), frame->info.sequence, frame->status,
-                                 frame->bitmap, frame->info.count);
+    uint8_t bytes[HB_ACK_MAX_SIZE];
+    size_t length;
+    if (_usesBAcks) {
+        HBAckControl control = {
+            .bytes = _txControlData.bytes,
+            .length = _txControlData.length,
+            .sequence = _bControlSequence + (_txControlData ? 1u : 0u),
+        };
+        length = hb_write_b_ack(bytes, sizeof(bytes), frame, &control);
+        if (length) _bControlSequence = control.sequence;
+    } else {
+        length = hb_write_ack(bytes, sizeof(bytes), frame->info.sequence, frame->status,
+                              frame->bitmap, frame->info.count);
+    }
     if (!length) return;
     [_socket sendData:[NSData dataWithBytes:bytes length:length] toAddress:_commandAddress
           withTimeout:0.3 tag:3];

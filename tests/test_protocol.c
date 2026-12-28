@@ -239,7 +239,33 @@ static void fragment_tail_roundtrip(void) {
     }
 }
 
+static void b_ack_control(void) {
+    HBFrame f = {.info = {.sequence = 7, .count = 10}, .bitmap = {0x55, 1}};
+    uint8_t data[63], out[HB_ACK_MAX_SIZE];
+    for (unsigned i = 0; i < sizeof(data); ++i) data[i] = (uint8_t)i;
+    HBAckControl tx = {data, 62, 0x12345678};
+    const uint8_t suffix[] = {0, 0, 0x19, 0x32, 8, 0x18, 0, 0};
+    assert(hb_write_b_ack(out, sizeof(out), &f, &tx) == 108);
+    assert(out[8] == 1 && out[12] == 0x78 && out[15] == 0x12 && out[16] == 62);
+    assert(!memcmp(out + 18, data, 62) && !memcmp(out + 80, suffix, 8));
+    assert(out[104] == 0x55 && out[105] == 0xfd && out[106] == 255 && out[107] == 255);
+    f.status = HB_ACK_COMPLETE;
+    assert(hb_write_b_ack(out, sizeof(out), &f, &tx) == 124);
+    assert(out[8] == 2 && out[88] == 7 && out[96] == 1 && out[108] == 8 && out[116] == 3);
+    f.info.count = HB_MAX_FRAGMENTS;
+    assert(hb_write_b_ack(out, sizeof(out), &f, &tx) == sizeof(out));
+    assert(!hb_write_b_ack(out, sizeof(out)-1, &f, &tx));
+    tx.length = 63;
+    assert(!hb_write_b_ack(out, sizeof(out), &f, &tx));
+    tx = (HBAckControl){.sequence = 9};
+    f.status = HB_ACK_DROP;
+    assert(hb_write_b_ack(out, sizeof(out), &f, &tx) == 104);
+    assert(out[12] == 9 && out[16] == 8 && out[96] == 2);
+    for (int i = 18; i < 80; ++i) assert(out[i] == 0);
+}
+
 int main(void) {
+    b_ack_control();
     fragment_tail_roundtrip();
     fragment_log();
     commands_and_ack(); reassembly(); ack_timing(); boundaries();

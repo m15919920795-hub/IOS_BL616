@@ -34,5 +34,8 @@ typedef struct {
 - (void)clearFragmentLog;
 - (void)startVideo;
 - (void)stopVideo;
+// 图传中设置 1～62 字节，后续每个 ACK 重复携带。nil 停止，直到重开图传仍用 B ACK。
+// YES 表示本地已接受，不代表设备确认。无效输入保持原值。
+- (BOOL)setTXControlData:(nullable NSData *)data;
 @end
 NS_ASSUME_NONNULL_END

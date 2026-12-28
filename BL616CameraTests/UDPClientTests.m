@@ -11,6 +11,7 @@
 @property(nonatomic, strong) GCDAsyncUdpSocket *imageSender;
 @property(nonatomic, strong) NSMutableDictionary<NSNumber *, XCTestExpectation *> *states;
 @property(nonatomic, strong) XCTestExpectation *startReceived, *stopReceived, *frameReceived, *ackReceived;
+@property(nonatomic, strong) XCTestExpectation *txAck, *idleAck;
 @property(nonatomic, strong) NSData *fixture;
 @property(nonatomic) uint16_t clientPort;
 @property(nonatomic) BOOL sendFrame;
@@ -52,6 +53,34 @@
     [self waitForExpectations:@[ready] timeout:3];
     XCTAssertNotEqual(self.clientPort, 0);
 }
+- (void)testLegacyTXDuringPlayback {
+    XCTAssertFalse([self.client setTXControlData:self.fixture]);
+    [self connect];
+    self.sendFrame = YES;
+    XCTestExpectation *stream = [self expectState:HBClientStreaming];
+    [self.client startVideo];
+    [self waitForExpectations:@[stream] timeout:4];
+    XCTAssertFalse([self.client setTXControlData:[NSData data]]);
+    XCTAssertFalse([self.client setTXControlData:[NSMutableData dataWithLength:63]]);
+    self.txAck = [self expectationWithDescription:@"B ACK carries copied bytes"];
+    NSMutableData *payload = self.fixture.mutableCopy;
+    XCTAssertTrue([self.client setTXControlData:payload]);
+    payload.length = 0;
+    [self sendLateFrame];
+    [self waitForExpectations:@[self.txAck] timeout:2];
+    self.idleAck = [self expectationWithDescription:@"B ACK clears control"];
+    XCTAssertTrue([self.client setTXControlData:nil]);
+    [self sendLateFrame];
+    [self waitForExpectations:@[self.idleAck] timeout:2];
+    XCTestExpectation *ready = [self expectState:HBClientReady];
+    [self.client stopVideo];
+    [self waitForExpectations:@[ready] timeout:3];
+    XCTAssertFalse([self.client setTXControlData:self.fixture]);
+    self.ackReceived = [self expectationWithDescription:@"standard ACK after restart"];
+    [self.client startVideo];
+    [self waitForExpectations:@[self.ackReceived] timeout:4];
+}
+
 - (void)testStartReceiveAcknowledgeStopAndDisconnect {
     [self connect];
     self.startReceived = [self expectationWithDescription:@"START bytes received"];
@@ -224,6 +253,16 @@
     } else if (data.length == 4 && memcmp(p,"\xef\x01\x04\x00",4) == 0) {
         self.stopCount++;
         [self.stopReceived fulfill]; self.stopReceived = nil;
+    } else if (data.length == 124 && p[0] == 0xef && p[1] == 2 && p[8] == 2) {
+        if (self.txAck && p[16] == 4) {
+            XCTAssertEqual(memcmp(p + 18, self.fixture.bytes, 4), 0);
+            XCTAssertEqual(p[12], 1);
+            [self.txAck fulfill]; self.txAck = nil;
+        } else if (self.idleAck && p[16] == 8) {
+            const uint8_t idle[8] = {0};
+            XCTAssertEqual(memcmp(p + 18, idle, 8), 0);
+            [self.idleAck fulfill]; self.idleAck = nil;
+        }
     } else if (data.length == 48 && p[0] == 0xef && p[1] == 2 && p[8] == 1 && p[40] == 1) {
         XCTAssertEqual(sock, self.server);
         uint64_t sequence = 0;

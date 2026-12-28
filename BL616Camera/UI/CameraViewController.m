@@ -3,6 +3,7 @@
 #import "GXBoardControlViewController.h"
 #import "GXCameraPresetView.h"
 #import "HBUDPClient.h"
+#import "HBProtocol.h"
 #import "JPEGRenderer.h"
 #import "LocalNetworkPrivacy.h"
 
@@ -19,6 +20,10 @@ typedef NS_ENUM(NSUInteger, GXCameraPanel) {
 @end
 @implementation CameraViewController {
     HBUDPClient *_client;
+    BOOL _txActive;
+    UITextField *_txHex;
+    UIButton *_txToggle, *_previewStopTX;
+    UILabel *_txHint;
     GXBoardControlViewController *_boardControlPage;
     JPEGRenderer *_renderer;
     GXCameraPresetView *_streamPreset, *_controlPreset;
@@ -158,6 +163,21 @@ typedef NS_ENUM(NSUInteger, GXCameraPanel) {
         row.distribution = UIStackViewDistributionFillEqually; row.spacing = 12;
         [stack addArrangedSubview:row];
     }
+    _txHex = [[UITextField alloc] init];
+    _txHex.borderStyle = UITextBorderStyleRoundedRect;
+    _txHex.placeholder = @"串口 TX · HEX（1～62 字节）";
+    _txHex.keyboardType = UIKeyboardTypeASCIICapable;
+    _txHex.autocorrectionType = UITextAutocorrectionTypeNo;
+    _txHex.clearButtonMode = UITextFieldViewModeWhileEditing;
+    [_txHex setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
+    _txToggle = [self button:@"连续发送" action:@selector(toggleTX)];
+    [_txToggle setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    UIStackView *txRow = [[UIStackView alloc] initWithArrangedSubviews:@[_txHex, _txToggle]];
+    txRow.spacing = 8;
+    [stack addArrangedSubview:txRow];
+    _txHint = [self label:@"" size:14];
+    [stack addArrangedSubview:_txHint];
+
     _status = [self label:@"未连接" size:15];
     _status.accessibilityIdentifier = @"connectionStatus";
     [stack addArrangedSubview:_status];
@@ -172,6 +192,8 @@ typedef NS_ENUM(NSUInteger, GXCameraPanel) {
                                         action:@selector(toggleStatistics)];
     statistics.accessibilityIdentifier = @"streamStatistics";
     _previewControls = [[UIStackView alloc] initWithArrangedSubviews:@[streamControls, boardControl, statistics]];
+    _previewStopTX = [self overlayButton:@"停止 TX" icon:@"stop.fill" action:@selector(stopTX)];
+    [_previewControls addArrangedSubview:_previewStopTX];
     _previewControls.spacing = 8;
     _previewControls.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:_previewControls];
@@ -257,6 +279,46 @@ typedef NS_ENUM(NSUInteger, GXCameraPanel) {
 - (void)disconnectTapped { [_client disconnect]; }
 - (void)startTapped { [_client startVideo]; }
 - (void)stopTapped { [_client stopVideo]; }
+- (void)showTXActive:(BOOL)active {
+    _txActive = active;
+    _previewStopTX.hidden = !active;
+    _txHex.enabled = !active;
+    UIButtonConfiguration *style = _txToggle.configuration;
+    style.title = active ? @"停止发送" : @"连续发送";
+    style.baseBackgroundColor = active ? UIColor.systemRedColor : self.view.tintColor;
+    _txToggle.configuration = style;
+    _txHint.text = active ? @"串口 TX 已开启，每个图传 ACK 都会携带以上数据" :
+        @"仅兼容 B ACK 固件。出图后可连续发送，收起面板仍会发送。";
+}
+
+- (void)stopTX {
+    [_client setTXControlData:nil];
+    [self showTXActive:NO];
+}
+
+- (void)toggleTX {
+    [self hideKeyboard];
+    if (_txActive) { [self stopTX]; return; }
+    NSString *hex = [[_txHex.text componentsSeparatedByCharactersInSet:
+        NSCharacterSet.whitespaceAndNewlineCharacterSet] componentsJoinedByString:@""];
+    if (!hex.length || hex.length % 2 || hex.length > 2 * HB_B_CONTROL_MAX_SIZE ||
+        [hex rangeOfCharacterFromSet:[NSCharacterSet characterSetWithCharactersInString:@"0123456789abcdefABCDEF"].invertedSet].location != NSNotFound) {
+        _txHint.text = @"请输入 1～62 字节十六进制，每字节两位，空格可省略。";
+        return;
+    }
+    uint8_t bytes[HB_B_CONTROL_MAX_SIZE];
+    for (NSUInteger i = 0; i < hex.length; i += 2) {
+        unsigned int value = 0;
+        [[NSScanner scannerWithString:[hex substringWithRange:NSMakeRange(i, 2)]] scanHexInt:&value];
+        bytes[i / 2] = (uint8_t)value;
+    }
+    if ([_client setTXControlData:[NSData dataWithBytes:bytes length:hex.length / 2]]) {
+        [self showTXActive:YES];
+    } else {
+        _txHint.text = @"请等待图传出图后再发送。";
+    }
+}
+
 - (void)hideKeyboard { [self.view endEditing:YES]; }
 
 // 统计面板只覆盖画面右侧。收起或切换控制面板时，接收队列继续统计。
@@ -502,6 +564,8 @@ typedef NS_ENUM(NSUInteger, GXCameraPanel) {
     [_controlPreset setSelectionEnabled:canSwitch];
     _connect.enabled = editable;
     _disconnect.enabled = !editable && state != HBClientDisconnecting;
+    _txToggle.enabled = state == HBClientStreaming;
+    if (!_txToggle.enabled) [self showTXActive:NO];
     _start.enabled = state == HBClientReady;
     _stop.enabled = state == HBClientReady || state == HBClientStarting || state == HBClientStreaming;
 }
