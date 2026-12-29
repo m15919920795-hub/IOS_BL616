@@ -500,6 +500,11 @@ typedef NS_ENUM(NSUInteger, GXCameraPanel) {
     } else {
         [entry appendString:@"本段未收齐图像，暂无间隔和大小数据"];
     }
+    if (report.singleRepairFrames || report.repairRequests || report.sequenceGaps) {
+        [entry appendFormat:@"\n补片请求 %llu 次   靠补发收齐 %llu 帧（补入 %llu 片）   整帧跳号 %llu",
+            (unsigned long long)report.repairRequests, (unsigned long long)report.recoveredFrames,
+            (unsigned long long)report.recoveredParts, (unsigned long long)report.sequenceGaps];
+    }
     // 保留最近 120 段，避免长时间测试使文本和布局开销无限增长。
     [_statisticsEntries insertObject:entry atIndex:0];
     if (_statisticsEntries.count > 120) [_statisticsEntries removeLastObject];

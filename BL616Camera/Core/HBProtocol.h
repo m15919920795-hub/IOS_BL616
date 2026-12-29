@@ -21,6 +21,8 @@ typedef struct {
     uint32_t index, count, frame_size;
     uint16_t width, height;
     uint8_t quality;
+    bool single_repair;
+    uint8_t repair_pass; // 0 首发，1 和 2 为同一次请求的两轮补片
     const uint8_t *payload;
     size_t payload_size;
 } HBFragment;
@@ -35,7 +37,7 @@ typedef struct {
     HBFragment info;
     uint8_t *bytes;
     uint8_t bitmap[HB_BITMAP_SIZE];
-    uint32_t received;
+    uint32_t received, repaired_parts;
     uint64_t created_ms, next_ack_ms;
     bool partial_sent, terminal_pending;
     // 保存首次请求时的接收位图，诊断迟到分片。重复确认不重复计入收齐帧数。

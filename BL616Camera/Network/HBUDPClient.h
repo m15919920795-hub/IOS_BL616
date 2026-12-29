@@ -12,6 +12,7 @@ typedef NS_ENUM(NSInteger, HBClientState) {
 enum { HBStatisticsWindowMs = 30000 };
 typedef struct {
     uint64_t durationMs, frames, dropped, jpegBytes;
+    uint64_t singleRepairFrames, recoveredFrames, recoveredParts, repairRequests, sequenceGaps;
     uint64_t stableIntervals, longIntervals, intervalP95Ms, assemblyP95Ms;
 } HBStreamReport;
 

@@ -24,6 +24,9 @@ bool hb_parse_fragment(const uint8_t *data, size_t size, HBFragment *out) {
     f.width = le16(data + 44);
     f.height = le16(data + 46);
     f.quality = data[48];
+    // 旧固件不带此标记，继续使用原有的多帧接收和 ACK 策略。
+    f.single_repair = memcmp(data + 52, "GXR", 3) == 0 && data[55] <= 2;
+    if (f.single_repair) f.repair_pass = data[55];
     if (!f.sequence || !f.frame_size || f.frame_size > HB_MAX_FRAME_SIZE ||
         !f.width || !f.height || f.width > 4096 || f.height > 4096 || f.quality > 100 ||
         f.count != (f.frame_size + HB_FRAGMENT_SIZE - 1) / HB_FRAGMENT_SIZE || f.index >= f.count)
@@ -129,6 +132,7 @@ void hb_receiver_reset(HBReceiver *r) {
 static void drop_if_obsolete(HBReceiver *r, HBFrame *frame, uint64_t now) {
     if (!frame->used || frame->status != HB_ACK_PARTIAL) return;
     // 避免迟到的尾片让过期图像重新进入显示队列。
+    if (frame->info.single_repair) return;
     if (frame->info.sequence >= r->newest_complete &&
         (now < frame->created_ms || now - frame->created_ms < HB_FRAME_TIMEOUT_MS)) return;
     frame->status = HB_ACK_DROP;
@@ -145,6 +149,23 @@ HBResult hb_receiver_feed(HBReceiver *r, const uint8_t *data, size_t size,
     r->evicted.sequence = 0;
     if (!hb_parse_fragment(data, size, &f)) return HB_INVALID;
     if (f.sequence <= r->retired_through) return HB_OLD;
+    if (f.single_repair) {
+        // 板端已推进就立即丢弃未收齐的旧图，不再发送 DROP 或给旧片分配缓存。
+        if (f.sequence < r->newest_fragment) return HB_OLD;
+        if (f.sequence > r->newest_fragment) {
+            for (unsigned i = 0; i < HB_FRAME_SLOTS; i++) {
+                HBFrame *old = &r->frames[i];
+                if (!old->used) continue;
+                if (old->status == HB_ACK_PARTIAL) {
+                    r->evicted = old->info;
+                    r->dropped++;
+                }
+                hb_frame_release_payload(old);
+                old->used = false;
+            }
+            r->retired_through = f.sequence - 1;
+        }
+    }
     HBFrame *slot = NULL, *oldest = NULL;
     for (unsigned i = 0; i < HB_FRAME_SLOTS; i++) {
         HBFrame *p = &r->frames[i];
@@ -155,7 +176,8 @@ HBResult hb_receiver_feed(HBReceiver *r, const uint8_t *data, size_t size,
     if (slot && slot->used) {
         HBFragment *a = &slot->info;
         if (a->frame_size != f.frame_size || a->count != f.count || a->width != f.width ||
-            a->height != f.height || a->quality != f.quality) return HB_INVALID;
+            a->height != f.height || a->quality != f.quality ||
+            a->single_repair != f.single_repair) return HB_INVALID;
     } else {
         // 已缓存的终态仍可重发确认，首次迟到的旧帧不再分配 JPEG 缓冲。
         if (f.sequence < r->newest_complete) return HB_OLD;
@@ -179,7 +201,7 @@ HBResult hb_receiver_feed(HBReceiver *r, const uint8_t *data, size_t size,
     if (f.sequence > r->newest_fragment) r->newest_fragment = f.sequence;
     drop_if_obsolete(r, slot, now);
     if (slot->status != HB_ACK_PARTIAL) {
-        slot->terminal_pending = true;
+        if (!f.single_repair) slot->terminal_pending = true;
         return HB_DUPLICATE;
     }
     if (slot->bitmap[f.index / 8] & (1u << (f.index % 8))) return HB_DUPLICATE;
@@ -189,6 +211,8 @@ HBResult hb_receiver_feed(HBReceiver *r, const uint8_t *data, size_t size,
     if (r->restore_fragment_tail) destination[f.payload_size - 1] ^= 0xAA;
     slot->bitmap[f.index / 8] |= (uint8_t)(1u << (f.index % 8));
     slot->received++;
+    // 只统计实际填入空位的补发片，排除重复副本及迟到的首发片。
+    if (f.repair_pass) slot->repaired_parts++;
     if (slot->received == f.count) {
         slot->status = HB_ACK_COMPLETE;
         slot->terminal_pending = true;
@@ -210,6 +234,10 @@ void hb_receiver_expire(HBReceiver *r, uint64_t now) {
 bool hb_frame_take_ack(HBReceiver *r, HBFrame *frame, uint64_t now) {
     if (!r || !frame || !frame->used) return false;
     drop_if_obsolete(r, frame, now);
+    if (frame->info.single_repair) {
+        if (frame->status == HB_ACK_PARTIAL && frame->partial_sent) return false;
+        if (frame->status == HB_ACK_COMPLETE && !frame->terminal_pending) return false;
+    }
     if (frame->status == HB_ACK_PARTIAL) {
         if (now < frame->next_ack_ms) return false;
         if (!frame->partial_sent)

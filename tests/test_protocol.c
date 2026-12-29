@@ -295,7 +295,50 @@ static void vehicle_tx_control(void) {
     puts("GX UDP vehicle TX HEX, lengths 1..128, checksum and control frame tests passed");
 }
 
+static size_t repair_packet(uint8_t *p, uint64_t seq, uint32_t index, uint8_t pass) {
+    size_t n = packet(p, seq, 2500, index);
+    memcpy(p + 52, "GXR", 3);
+    p[55] = pass;
+    return n;
+}
+
+static void single_repair(void) {
+    HBReceiver r = {0};
+    HBFrame *f;
+    uint8_t p[1080];
+    size_t n = repair_packet(p, 1, 0, 0);
+    assert(hb_receiver_feed(&r,p,n,0,&f) == HB_STORED);
+    assert(!hb_frame_take_ack(&r,f,1));
+    n = repair_packet(p,1,2,0);
+    assert(hb_receiver_feed(&r,p,n,2,&f) == HB_STORED);
+    assert(hb_frame_take_ack(&r,f,2) && f->first_request_bitmap[0] == 5);
+    assert(!hb_frame_take_ack(&r,f,14));
+    hb_receiver_expire(&r,110);
+    assert(f->status == HB_ACK_PARTIAL && !r.dropped);
+    n = repair_packet(p,1,1,2);
+    assert(hb_receiver_feed(&r,p,n,111,&f) == HB_COMPLETE && f->repaired_parts == 1);
+    assert(hb_frame_take_ack(&r,f,111));
+    assert(hb_receiver_feed(&r,p,n,112,&f) == HB_DUPLICATE && f->repaired_parts == 1);
+    assert(!hb_frame_take_ack(&r,f,112) && !hb_frame_take_ack(&r,f,200));
+    n = repair_packet(p,2,0,0);
+    assert(hb_receiver_feed(&r,p,n,201,&f) == HB_STORED);
+    assert(!hb_frame_take_ack(&r,f,212) && hb_frame_take_ack(&r,f,213));
+    assert(!hb_frame_take_ack(&r,f,225));
+    n = repair_packet(p,3,0,0);
+    assert(hb_receiver_feed(&r,p,n,226,&f) == HB_STORED);
+    assert(r.evicted.sequence == 2 && r.dropped == 1);
+    n = repair_packet(p,2,1,1);
+    assert(hb_receiver_feed(&r,p,n,227,&f) == HB_OLD);
+    n = repair_packet(p,3,2,0);
+    assert(hb_receiver_feed(&r,p,n,228,&f) == HB_STORED && hb_frame_take_ack(&r,f,228));
+    n = repair_packet(p,3,1,0);
+    assert(hb_receiver_feed(&r,p,n,229,&f) == HB_COMPLETE && !f->repaired_parts);
+    hb_receiver_reset(&r);
+    puts("GXR single feedback, repair attribution and frame retirement tests passed");
+}
+
 int main(void) {
+    single_repair();
     vehicle_tx_control();
     b_ack_control();
     fragment_tail_roundtrip();

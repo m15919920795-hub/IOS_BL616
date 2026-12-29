@@ -101,6 +101,7 @@ static uint64_t HBP95Milliseconds(NSMutableData *samples) {
     NSString *received = HBIndexList(frame, YES);
     if (frame->status == HB_ACK_PARTIAL) {
         _partialRequests++;
+        if (frame->info.single_repair && _windowStart) _report.repairRequests++;
         [self trace:[NSString stringWithFormat:@"#%llu PARTIAL 已收 %@ (%u/%u)  请求 %@",
             seq, received, frame->received, frame->info.count, HBIndexList(frame, NO)]];
     } else if (frame->status == HB_ACK_COMPLETE) {
@@ -110,6 +111,9 @@ static uint64_t HBP95Milliseconds(NSMutableData *samples) {
             char indices[HB_INDEX_TEXT_SIZE];
             hb_fragment_ranges(indices, frame->first_request_bitmap, frame->info.count, false);
             result = [NSString stringWithFormat:@"请求后到达 %s", indices];
+            if (frame->info.single_repair)
+                result = [NSString stringWithFormat:@"请求 %@，补发填入 %u 片",
+                          [NSString stringWithUTF8String:indices], frame->repaired_parts];
         } else {
             _directFrames++;
         }
@@ -217,6 +221,11 @@ static uint64_t HBP95Milliseconds(NSMutableData *samples) {
     [_assemblyTimes appendBytes:&assembly length:sizeof(assembly)];
     _report.frames++;
     _report.jpegBytes += frame->info.frame_size;
+    if (frame->info.single_repair) {
+        _report.singleRepairFrames++;
+        if (frame->repaired_parts) _report.recoveredFrames++;
+        _report.recoveredParts += frame->repaired_parts;
+    }
     if (gap >= 45 && gap <= 55) _report.stableIntervals++;
     if (gap > 100) _report.longIntervals++;
 }
@@ -528,8 +537,12 @@ static uint64_t HBP95Milliseconds(NSMutableData *samples) {
     uint64_t now = HBNow();
     [self advanceStatisticsAt:now];
     uint64_t expected = hb_expected_sequence(&_receiver);
+    uint64_t previousSequence = _receiver.newest_fragment;
     HBResult result = hb_receiver_feed(&_receiver, data.bytes, data.length, now, &frame);
     if (result == HB_STORED || result == HB_COMPLETE) {
+        if (fragment.single_repair && previousSequence && fragment.sequence > previousSequence &&
+            fragment.sequence - previousSequence > 1 && _windowStart)
+            _report.sequenceGaps += fragment.sequence - previousSequence - 1;
         if (frame->partial_sent) _laterParts++;
         else _directParts++;
         if (frame->received == 1) {
@@ -545,11 +558,16 @@ static uint64_t HBP95Milliseconds(NSMutableData *samples) {
     }
     if (_receiver.evicted.sequence) {
         HBFrame evicted = {0}; evicted.info = _receiver.evicted; evicted.status = HB_ACK_DROP;
-        [self ackFrame:&evicted];
-        [self trace:[NSString stringWithFormat:@"#%llu DROP 缓存淘汰", (unsigned long long)evicted.info.sequence]];
+        if (!evicted.info.single_repair) [self ackFrame:&evicted];
+        [self trace:[NSString stringWithFormat:@"#%llu %@", (unsigned long long)evicted.info.sequence,
+                     evicted.info.single_repair ? @"新帧到达，放弃未收齐的旧帧" : @"DROP 缓存淘汰"]];
     }
     if (result == HB_OLD || result == HB_NO_MEMORY) {
         HBFrame dropped = {0}; dropped.info = fragment; dropped.status = HB_ACK_DROP;
+        if (fragment.single_repair) {
+            if (result == HB_NO_MEMORY) _dropped++;
+            return;
+        }
         [self ackFrame:&dropped];
         [self trace:[NSString stringWithFormat:@"#%llu DROP %@ 片 %u", (unsigned long long)fragment.sequence,
             result == HB_OLD ? @"迟到旧帧" : @"内存不足", fragment.index]];
