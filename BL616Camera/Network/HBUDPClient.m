@@ -98,6 +98,11 @@ static uint64_t HBP95Milliseconds(NSMutableData *samples) {
         return;
     }
     frame->terminal_logged = frame->status != HB_ACK_PARTIAL;
+    // 正常收齐只更新汇总。ACK 已经提交，跳过逐帧日志和分片列表格式化。
+    if (frame->status == HB_ACK_COMPLETE && !frame->partial_sent) {
+        _directFrames++;
+        return;
+    }
     NSString *received = HBIndexList(frame, YES);
     if (frame->status == HB_ACK_PARTIAL) {
         _partialRequests++;
@@ -105,18 +110,12 @@ static uint64_t HBP95Milliseconds(NSMutableData *samples) {
         [self trace:[NSString stringWithFormat:@"#%llu PARTIAL 已收 %@ (%u/%u)  请求 %@",
             seq, received, frame->received, frame->info.count, HBIndexList(frame, NO)]];
     } else if (frame->status == HB_ACK_COMPLETE) {
-        NSString *result = @"直接收齐";
-        if (frame->partial_sent) {
-            _recoveredFrames++;
-            char indices[HB_INDEX_TEXT_SIZE];
-            hb_fragment_ranges(indices, frame->first_request_bitmap, frame->info.count, false);
-            result = [NSString stringWithFormat:@"请求后到达 %s", indices];
-            if (frame->info.single_repair)
-                result = [NSString stringWithFormat:@"请求 %@，补发填入 %u 片",
-                          [NSString stringWithUTF8String:indices], frame->repaired_parts];
-        } else {
-            _directFrames++;
-        }
+        _recoveredFrames++;
+        char indices[HB_INDEX_TEXT_SIZE];
+        hb_fragment_ranges(indices, frame->first_request_bitmap, frame->info.count, false);
+        NSString *result = frame->info.single_repair
+            ? [NSString stringWithFormat:@"请求 %s，补发填入 %u 片", indices, frame->repaired_parts]
+            : [NSString stringWithFormat:@"请求后到达 %s", indices];
         [self trace:[NSString stringWithFormat:@"#%llu COMPLETE 已收 %@ (%u/%u)  %@  %llu ms", seq,
             received, frame->received, frame->info.count, result,
             (unsigned long long)(HBNow() - frame->created_ms)]];
@@ -545,10 +544,10 @@ static uint64_t HBP95Milliseconds(NSMutableData *samples) {
             _report.sequenceGaps += fragment.sequence - previousSequence - 1;
         if (frame->partial_sent) _laterParts++;
         else _directParts++;
-        if (frame->received == 1) {
-            NSString *target = expected ? [NSString stringWithFormat:@"#%llu", (unsigned long long)expected] : @"首帧";
-            [self trace:[NSString stringWithFormat:@"待收 %@  收到 #%llu 首片 %u  共 %u 片",
-                target, (unsigned long long)fragment.sequence, fragment.index, fragment.count]];
+        // 只在实际帧号偏离预期时记录首片，避免正常图传持续刷屏。
+        if (frame->received == 1 && expected && fragment.sequence != expected) {
+            [self trace:[NSString stringWithFormat:@"待收 #%llu  收到 #%llu 首片 %u  共 %u 片",
+                (unsigned long long)expected, (unsigned long long)fragment.sequence, fragment.index, fragment.count]];
         }
     } else if (result == HB_DUPLICATE) {
         BOOL late = frame->status == HB_ACK_DROP && !(frame->bitmap[fragment.index / 8] & (1u << (fragment.index % 8)));
