@@ -59,6 +59,8 @@ static UIView *GXTestView(UIView *root, NSString *identifier) {
 @property(nonatomic, strong) GCDAsyncUdpSocket *vehicleSender;
 @property(nonatomic, strong) NSData *vehicleTestAddress;
 @property(nonatomic, strong) XCTestExpectation *vehicleSubscribed;
+@property(nonatomic, strong) XCTestExpectation *txReceived;
+@property(nonatomic, strong) NSData *txFrame;
 @end
 
 @implementation GXBoardControlClientTests
@@ -91,6 +93,38 @@ static UIView *GXTestView(UIView *root, NSString *identifier) {
     self.expectedCommand = command;
     self.expectedPayload = payload;
     self.responsePayload = response;
+}
+
+- (void)testVehicleTXUsesSingleDatagramWhileQueryInProgress {
+    [self expectCommand:0x00 payload:GXTestByte(1) response:GXTestByte(0)];
+    XCTestExpectation *reply = [self expectationWithDescription:@"查询回复"];
+    [self.client queryRotationWithCompletion:^(NSString *value, NSData *data, NSError *error) {
+        XCTAssertNil(error);
+        XCTAssertEqualObjects(value, @"0°");
+        [reply fulfill];
+    }];
+    NSData *payload = [NSMutableData dataWithLength:128];
+    self.txFrame = GXTestFrame(0, 0x99, payload);
+    self.txReceived = [self expectationWithDescription:@"只收到一个 0x99 报文"];
+    self.txReceived.assertForOverFulfill = YES;
+    XCTestExpectation *sent = [self expectationWithDescription:@"不等待板端回复"];
+    [self.client sendVehicleTX:payload completion:^(NSError *error) {
+        XCTAssertNil(error);
+        [sent fulfill];
+    }];
+    [self waitForExpectations:@[self.received, reply, self.txReceived, sent] timeout:4];
+}
+
+- (void)testRejectsInvalidVehicleTXLengthLocally {
+    for (NSNumber *length in @[@0, @129]) {
+        __block BOOL rejected = NO;
+        [self.client sendVehicleTX:[NSMutableData dataWithLength:length.unsignedIntegerValue]
+                        completion:^(NSError *error) {
+            XCTAssertEqual(error.code, GXBoardControlInvalidTX);
+            rejected = YES;
+        }];
+        XCTAssertTrue(rejected);
+    }
 }
 
 - (void)testSSIDPrefixSendsLiteralUTF8 {
@@ -518,6 +552,12 @@ static UIView *GXTestView(UIView *root, NSString *identifier) {
 - (void)udpSocket:(GCDAsyncUdpSocket *)socket didReceiveData:(NSData *)data
       fromAddress:(NSData *)address withFilterContext:(id)filterContext {
     (void)filterContext;
+    if (self.txFrame && data.length >= 4 && ((const uint8_t *)data.bytes)[3] == 0x99) {
+        XCTAssertEqualObjects(data, self.txFrame);
+        XCTAssertEqual([GCDAsyncUdpSocket portFromAddress:address], self.client.localPort);
+        [self.txReceived fulfill];
+        return;
+    }
     if (self.vehicleSender && [data isEqualToData:GXTestASCII(@"GX_C_UartRx==1\n")]) {
         [self.vehicleSubscribed fulfill];
         self.vehicleSubscribed = nil;

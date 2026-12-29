@@ -1,5 +1,6 @@
 #import "GXBoardControlViewController.h"
 #import "GXBoardControlClient.h"
+#import "GXControlCodec.h"
 #import "GXCameraPresetView.h"
 
 typedef NS_ENUM(NSInteger, GXBoardAction) {
@@ -15,6 +16,7 @@ typedef NS_ENUM(NSInteger, GXBoardAction) {
 };
 
 static const NSUInteger GXBoardReplyLogLimit = 200;
+static const NSTimeInterval GXVehicleTXInterval = 0.070;
 static const NSUInteger GXBoardVehicleRXPreviewBytes = 48;
 static const NSTimeInterval GXBoardVehicleRXDisplayInterval = 0.25;
 
@@ -44,6 +46,12 @@ static NSString *GXBoardHex(NSData *data, NSUInteger limit) {
     NSNumber *_activeAction;
     UITextView *_replyLog;
     NSMutableArray<NSString *> *_replies;
+    UITextField *_vehicleTXField;
+    UIButton *_vehicleTXOnce, *_vehicleTXToggle;
+    UILabel *_vehicleTXStatus;
+    NSTimer *_vehicleTXTimer;
+    BOOL _vehicleTXPending;
+    NSUInteger _vehicleTXCount;
     UISwitch *_vehicleRXSwitch;
     UILabel *_vehicleRXStatus;
     NSData *_latestVehicleRX;
@@ -60,6 +68,10 @@ static NSString *GXBoardHex(NSData *data, NSUInteger limit) {
         self.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
     }
     return self;
+}
+
+- (void)dealloc {
+    [_vehicleTXTimer invalidate];
 }
 
 - (void)loadView {
@@ -132,6 +144,7 @@ static NSString *GXBoardHex(NSData *data, NSUInteger limit) {
     [actions addArrangedSubview:prefixResult];
 
     [self addAction:GXBoardActionQuerySSID title:@"获取 Wi-Fi 前缀" identifier:@"boardQuerySSID" toStack:actions];
+    [self addVehicleTXControlsToStack:actions];
     [self addVehicleRXControlsToStack:actions];
     [self addAction:GXBoardActionQueryBuildDate title:@"查询编译时间" identifier:@"boardQueryBuildDate" toStack:actions];
     [self addAction:GXBoardActionQueryClientFlag title:@"查询客户标志" identifier:@"boardQueryClientFlag" toStack:actions];
@@ -187,6 +200,7 @@ static NSString *GXBoardHex(NSData *data, NSUInteger limit) {
 - (void)setPanelVisible:(BOOL)visible {
     self.view.hidden = !visible;
     if (visible) [self updateVehicleRXStatus];
+    else [self stopVehicleTX];
 }
 
 - (UILabel *)statusLabelWithText:(NSString *)text {
@@ -256,6 +270,102 @@ static NSString *GXBoardHex(NSData *data, NSUInteger limit) {
     _client.connectionErrorHandler = ^(NSError *error) {
         [weakSelf showConnectionStatus:error.localizedDescription];
     };
+}
+
+- (void)addVehicleTXControlsToStack:(UIStackView *)stack {
+    UILabel *title = [self statusLabelWithText:@"串口 TX · UDP 7080 · 1～128 字节"];
+    title.font = [UIFont preferredFontForTextStyle:UIFontTextStyleHeadline];
+    [stack addArrangedSubview:title];
+
+    _vehicleTXField = [self fieldWithText:@"11 22 33 44 55" label:@"串口 TX 十六进制数据" identifier:@"boardTXHex"];
+    _vehicleTXField.placeholder = @"只填串口数据，自动添加协议头和校验";
+    _vehicleTXField.keyboardType = UIKeyboardTypeASCIICapable;
+    _vehicleTXField.font = [UIFont monospacedSystemFontOfSize:15 weight:UIFontWeightRegular];
+    _vehicleTXField.clearButtonMode = UITextFieldViewModeWhileEditing;
+    [_vehicleTXField setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
+    [stack addArrangedSubview:_vehicleTXField];
+
+    _vehicleTXOnce = [self buttonWithTitle:@"发送一次" identifier:@"boardTXOnce" selector:@selector(sendVehicleTXOnce)];
+    _vehicleTXToggle = [self buttonWithTitle:@"连发 70 ms" identifier:@"boardTXToggle" selector:@selector(toggleVehicleTX)];
+    [stack addArrangedSubview:[self pairWithFirst:_vehicleTXOnce second:_vehicleTXToggle]];
+    _vehicleTXStatus = [self statusLabelWithText:@"自动添加 CC 5A 00 99 和校验，设备无回包"];
+    _vehicleTXStatus.accessibilityIdentifier = @"boardTXStatus";
+    [stack addArrangedSubview:_vehicleTXStatus];
+}
+
+- (void)updateVehicleTXControls {
+    BOOL sending = _vehicleTXTimer != nil;
+    BOOL ready = _client.isConnected && !_vehicleTXPending;
+    _vehicleTXField.enabled = !sending && !_vehicleTXPending;
+    _vehicleTXOnce.enabled = ready && !sending;
+    _vehicleTXToggle.enabled = sending || ready;
+    UIButtonConfiguration *style = _vehicleTXToggle.configuration;
+    style.title = sending ? @"停止连发" : @"连发 70 ms";
+    style.baseForegroundColor = sending ? UIColor.systemRedColor : self.view.tintColor;
+    _vehicleTXToggle.configuration = style;
+}
+
+- (void)stopVehicleTX {
+    if (!_vehicleTXTimer) return;
+    [_vehicleTXTimer invalidate];
+    _vehicleTXTimer = nil;
+    _vehicleTXStatus.text = [NSString stringWithFormat:@"已停止 · 本机已发 %lu 包", (unsigned long)_vehicleTXCount];
+    [self updateVehicleTXControls];
+}
+
+- (void)sendVehicleTXPayload:(NSData *)payload {
+    // 上一包还在排队时跳过当前时刻，不补发过期数据。
+    if (_vehicleTXPending || !_client.isConnected) return;
+    _vehicleTXPending = YES;
+    if (!_vehicleTXTimer) [self updateVehicleTXControls];
+    __weak GXBoardControlViewController *weakSelf = self;
+    [_client sendVehicleTX:payload completion:^(NSError *error) {
+        GXBoardControlViewController *page = weakSelf;
+        if (!page) return;
+        page->_vehicleTXPending = NO;
+        if (error) {
+            [page stopVehicleTX];
+            page->_vehicleTXStatus.text = error.localizedDescription;
+        } else {
+            page->_vehicleTXCount++;
+            page->_vehicleTXStatus.text = [NSString stringWithFormat:@"本机已发 %lu 包 · 每包 %lu 字节 · 无回包",
+                (unsigned long)page->_vehicleTXCount, (unsigned long)payload.length];
+        }
+        if (!page->_vehicleTXTimer) [page updateVehicleTXControls];
+    }];
+}
+
+- (void)startVehicleTXRepeating:(BOOL)repeating {
+    [self.view endEditing:YES];
+    if (!_client.isConnected || _vehicleTXPending || _vehicleTXTimer) return;
+    NSData *hex = [_vehicleTXField.text dataUsingEncoding:NSUTF8StringEncoding];
+    uint8_t bytes[GXVehicleTXMaxBytes];
+    size_t length = GXVehicleTXParseHex(hex.bytes, hex.length, bytes);
+    if (!length) {
+        _vehicleTXStatus.text = @"请输入 1～128 字节 HEX，每字节两位，可用空格分隔。";
+        return;
+    }
+    NSData *payload = [NSData dataWithBytes:bytes length:length];
+    _vehicleTXCount = 0;
+    if (repeating) {
+        __weak GXBoardControlViewController *weakSelf = self;
+        _vehicleTXTimer = [NSTimer timerWithTimeInterval:GXVehicleTXInterval repeats:YES block:^(NSTimer *timer) {
+            (void)timer;
+            [weakSelf sendVehicleTXPayload:payload];
+        }];
+        [NSRunLoop.mainRunLoop addTimer:_vehicleTXTimer forMode:NSRunLoopCommonModes];
+        [self updateVehicleTXControls];
+    }
+    [self sendVehicleTXPayload:payload];
+}
+
+- (void)sendVehicleTXOnce {
+    [self startVehicleTXRepeating:NO];
+}
+
+- (void)toggleVehicleTX {
+    if (_vehicleTXTimer) [self stopVehicleTX];
+    else [self startVehicleTXRepeating:YES];
 }
 
 - (void)addVehicleRXControlsToStack:(UIStackView *)stack {
@@ -351,6 +461,9 @@ static NSString *GXBoardHex(NSData *data, NSUInteger limit) {
     [_replies removeAllObjects];
     _replyLog.text = @"";
     _prefixField.text = @"";
+    [self stopVehicleTX];
+    _vehicleTXField.text = @"11 22 33 44 55";
+    _vehicleTXStatus.text = @"自动添加 CC 5A 00 99 和校验，设备无回包";
     _operationStatus.hidden = YES;
     for (UILabel *result in _results.allValues) {
         result.text = @"";
@@ -393,6 +506,11 @@ static NSString *GXBoardHex(NSData *data, NSUInteger limit) {
 
 - (void)updateControls {
     BOOL connected = _client.isConnected;
+    if (!connected) {
+        _vehicleTXPending = NO;
+        [self stopVehicleTX];
+    }
+    [self updateVehicleTXControls];
     _connect.enabled = !connected;
     _connect.hidden = connected;
     _disconnect.hidden = !connected;

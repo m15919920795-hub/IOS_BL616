@@ -1,4 +1,5 @@
 #import "GXBoardControlClient.h"
+#import "GXControlCodec.h"
 @import CocoaAsyncSocket;
 #import <arpa/inet.h>
 #import <stdlib.h>
@@ -10,8 +11,7 @@ static const NSTimeInterval GXBoardVehicleRXRenewalInterval = 2.0;
 NSErrorDomain const GXBoardControlErrorDomain = @"com.guanxukeji.bl616.board-control";
 static const NSUInteger GXSSIDPrefixMaxBytes = 26;
 static const NSUInteger GXControlMaxFrameBytes = 64;
-static const NSUInteger GXControlFrameOverhead = 6;
-static const NSUInteger GXControlPayloadOffset = 5;
+static const long GXVehicleTXTag = -1;
 static const NSUInteger GXControlBuildDateBytes = 20;
 static const NSUInteger GXControlRequestCopies = 3;
 static const NSTimeInterval GXControlSendTimeout = 3.0;
@@ -38,25 +38,11 @@ static BOOL GXControlValidSSIDPrefix(const void *bytes, NSUInteger length) {
         !memchr(bytes, '\0', length) && !memchr(bytes, '\r', length) && !memchr(bytes, '\n', length);
 }
 
-static uint8_t GXControlChecksum(const uint8_t *bytes, NSUInteger length) {
-    uint8_t result = 0;
-    for (NSUInteger index = 2; index < length - 1; index++) {
-        result ^= bytes[index];
-    }
-    return result;
-}
-
-static NSData *GXControlFrame(uint8_t sequence, GXControlCommand command, NSData *payload) {
+static NSData *GXControlFrame(uint8_t sequence, uint8_t command, NSData *payload) {
     NSMutableData *frame = [NSMutableData dataWithLength:GXControlFrameOverhead + payload.length];
-    uint8_t *bytes = frame.mutableBytes;
-    bytes[0] = 0xcc;
-    bytes[1] = 0x5a;
-    bytes[2] = sequence;
-    bytes[3] = (uint8_t)command;
-    bytes[4] = (uint8_t)(payload.length + 1);
-    memcpy(bytes + GXControlPayloadOffset, payload.bytes, payload.length);
-    bytes[frame.length - 1] = GXControlChecksum(bytes, frame.length);
-    return frame;
+    size_t length = GXControlEncodeFrame(frame.mutableBytes, frame.length, sequence, command,
+                                         payload.bytes, payload.length);
+    return length ? frame : nil;
 }
 
 @interface GXBoardControlClient () <GCDAsyncUdpSocketDelegate>
@@ -73,6 +59,7 @@ static NSData *GXControlFrame(uint8_t sequence, GXControlCommand command, NSData
     NSUInteger _requestID;
     NSUInteger _sendFailures;
     GXBoardControlCompletion _completion;
+    GXVehicleTXCompletion _txCompletion;
 }
 
 - (void)dealloc {
@@ -159,8 +146,34 @@ static NSData *GXControlFrame(uint8_t sequence, GXControlCommand command, NSData
     GCDAsyncUdpSocket *socket = _socket;
     _socket = nil;
     _completion = nil;
+    _txCompletion = nil;
     [socket setDelegate:nil];
     [socket close];
+}
+
+- (void)sendVehicleTX:(NSData *)payload completion:(GXVehicleTXCompletion)completion {
+    if (!_socket) {
+        completion(GXBoardControlError(GXBoardControlDisconnected, @"请先连接摄像板控制。"));
+        return;
+    }
+    if (!payload.length || payload.length > GXVehicleTXMaxBytes) {
+        completion(GXBoardControlError(GXBoardControlInvalidTX, @"请输入 1～128 字节 HEX 数据。"));
+        return;
+    }
+    if (_txCompletion) {
+        completion(GXBoardControlError(GXBoardControlBusy, @"上一包 TX 还在发送中。"));
+        return;
+    }
+    // 独立于查询和设置的三包重发机制，等待本机发送完成期间不堆积旧的控制数据。
+    _txCompletion = [completion copy];
+    NSData *frame = GXControlFrame(0, GXControlVehicleTX, payload);
+    [_socket sendData:frame toAddress:_commandAddress withTimeout:GXControlSendTimeout tag:GXVehicleTXTag];
+}
+
+- (void)finishVehicleTX:(NSError *)error {
+    GXVehicleTXCompletion completion = _txCompletion;
+    _txCompletion = nil;
+    if (completion) completion(error);
 }
 
 - (void)setSSIDPrefix:(NSString *)prefix completion:(GXBoardControlCompletion)completion {
@@ -237,7 +250,7 @@ static NSData *GXControlFrame(uint8_t sequence, GXControlCommand command, NSData
     _sendFailures = 0;
     _completion = [completion copy];
     NSUInteger requestID = ++_requestID;
-    NSData *request = reboot ? payload : GXControlFrame(_sequence, command, payload);
+    NSData *request = reboot ? payload : GXControlFrame(_sequence, (uint8_t)command, payload);
     NSUInteger copies = reboot ? 1 : GXControlRequestCopies;
     // 同一操作的三份报文使用相同序号，从控制连接绑定的端口发出。
     for (NSUInteger index = 0; index < copies; index++) {
@@ -263,6 +276,10 @@ static NSData *GXControlFrame(uint8_t sequence, GXControlCommand command, NSData
 }
 
 - (void)udpSocket:(GCDAsyncUdpSocket *)socket didSendDataWithTag:(long)tag {
+    if (socket == _socket && tag == GXVehicleTXTag) {
+        [self finishVehicleTX:nil];
+        return;
+    }
     if (socket == _socket && _completion && tag == (long)_requestID && _command == GXControlRebootUART) {
         [self finishWithValue:nil replyDatagram:nil error:nil];
     }
@@ -270,6 +287,10 @@ static NSData *GXControlFrame(uint8_t sequence, GXControlCommand command, NSData
 
 - (void)udpSocket:(GCDAsyncUdpSocket *)socket didNotSendDataWithTag:(long)tag
       dueToError:(NSError *)error {
+    if (socket == _socket && tag == GXVehicleTXTag) {
+        [self finishVehicleTX:error ?: GXBoardControlError(GXBoardControlDisconnected, @"UDP TX 发送失败。")];
+        return;
+    }
     if (socket != _socket || !_completion || tag != (long)_requestID) return;
     if (_command == GXControlRebootUART || ++_sendFailures == GXControlRequestCopies) {
         [self finishWithValue:nil replyDatagram:nil error:error ?: GXBoardControlError(GXBoardControlDisconnected, @"无法发送 UDP 控制指令。")];
@@ -333,6 +354,7 @@ static NSData *GXControlFrame(uint8_t sequence, GXControlCommand command, NSData
     _socket = nil;
     self.vehicleRXEnabled = NO;
     NSError *reason = error ?: GXBoardControlError(GXBoardControlDisconnected, @"UDP 控制会话已关闭。");
+    [self finishVehicleTX:reason];
     [self finishWithValue:nil replyDatagram:nil error:reason];
     if (self.connectionErrorHandler) self.connectionErrorHandler(reason);
 }

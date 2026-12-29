@@ -1,4 +1,5 @@
 #include "HBProtocol.h"
+#include "GXControlCodec.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -264,7 +265,38 @@ static void b_ack_control(void) {
     for (int i = 18; i < 80; ++i) assert(out[i] == 0);
 }
 
+static void vehicle_tx_control(void) {
+    uint8_t payload[GXVehicleTXMaxBytes], frame[GXVehicleTXMaxBytes + GXControlFrameOverhead];
+    const char text[] = "11 22 33 44 55";
+    const uint8_t sample[] = {0xcc,0x5a,0,0x99,6,0x11,0x22,0x33,0x44,0x55,0x8e};
+    assert(GXVehicleTXParseHex(text, strlen(text), payload) == 5);
+    assert(GXControlEncodeFrame(frame, sizeof(frame), 123, GXControlVehicleTX, payload, 5) == sizeof(sample));
+    assert(!memcmp(frame, sample, sizeof(sample)));
+    const char spaced[] = " \taaBB 00\r\nFf ";
+    assert(GXVehicleTXParseHex(spaced, strlen(spaced), payload) == 4);
+    assert(!memcmp(payload, "\xaa\xbb\x00\xff", 4));
+    const char *bad[] = {"", "  ", "1 2", "A", "12ze", "0x11", "112"};
+    for (size_t i = 0; i < sizeof(bad)/sizeof(bad[0]); i++)
+        assert(!GXVehicleTXParseHex(bad[i], strlen(bad[i]), payload));
+    char zeros[258];
+    memset(zeros, '0', sizeof(zeros));
+    assert(!GXVehicleTXParseHex(zeros, sizeof(zeros), payload));
+    for (size_t n = 1; n <= 128; ++n) {
+        assert(GXVehicleTXParseHex(zeros, 2*n, payload) == n);
+        assert(GXControlEncodeFrame(frame, sizeof(frame), 0, 0x99, payload, n) == n + 6);
+        assert(frame[4] == n+1 && frame[n+5] == (0x99 ^ (n+1)));
+        assert(!GXControlEncodeFrame(frame, n+5, 0, 0x99, payload, n));
+    }
+    assert(!GXControlEncodeFrame(frame, sizeof(frame), 0, 0x99, payload, 0));
+    assert(!GXControlEncodeFrame(frame, sizeof(frame), 0, 0x99, payload, 129));
+    payload[0] = 1;
+    assert(GXControlEncodeFrame(frame, sizeof(frame), 1, 0x01, payload, 1) == 7);
+    assert(!memcmp(frame, "\xcc\x5a\x01\x01\x02\x01\x03", 7));
+    puts("GX UDP vehicle TX HEX, lengths 1..128, checksum and control frame tests passed");
+}
+
 int main(void) {
+    vehicle_tx_control();
     b_ack_control();
     fragment_tail_roundtrip();
     fragment_log();
