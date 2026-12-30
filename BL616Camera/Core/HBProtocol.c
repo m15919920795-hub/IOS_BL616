@@ -29,8 +29,18 @@ bool hb_parse_fragment(const uint8_t *data, size_t size, HBFragment *out) {
     if (f.single_repair) f.repair_pass = data[55];
     if (!f.sequence || !f.frame_size || f.frame_size > HB_MAX_FRAME_SIZE ||
         !f.width || !f.height || f.width > 4096 || f.height > 4096 || f.quality > 100 ||
-        f.count != (f.frame_size + HB_FRAGMENT_SIZE - 1) / HB_FRAGMENT_SIZE || f.index >= f.count)
+        f.count != (f.frame_size + HB_FRAGMENT_SIZE - 1) / HB_FRAGMENT_SIZE)
         return false;
+    // 状态查询只有固定头。严格区分截断的图像包，查询不能占用任何分片位。
+    if (size == HB_HEADER_SIZE) {
+        if (!f.single_repair || f.repair_pass || data[51] != 2 || f.index != UINT32_MAX ||
+            f.count > 32 || !le16(data + 49)) return false;
+        f.status_query = true;
+        f.retry_id = le16(data + 49);
+        *out = f;
+        return true;
+    }
+    if (f.index >= f.count || (f.single_repair && data[51] == 2)) return false;
     f.tail_retry = f.single_repair && f.repair_pass == 1 && data[51] == 1 && f.index == f.count - 1;
     if (f.tail_retry) f.retry_id = le16(data + 49);
     size_t offset = (size_t)f.index * HB_FRAGMENT_SIZE;
@@ -121,6 +131,13 @@ size_t hb_write_ack(uint8_t *out, size_t capacity, uint64_t sequence,
     return size;
 }
 
+void hb_mark_query_reply(uint8_t *ack, size_t size, uint16_t query_id) {
+    if (!query_id || !ack || size < 32) return;
+    ack[9] = 0x51;
+    ack[10] = (uint8_t)query_id;
+    ack[11] = (uint8_t)(query_id >> 8);
+}
+
 void hb_frame_release_payload(HBFrame *frame) {
     if (frame) { free(frame->bytes); frame->bytes = NULL; }
 }
@@ -202,6 +219,14 @@ HBResult hb_receiver_feed(HBReceiver *r, const uint8_t *data, size_t size,
     *out = slot;
     if (f.sequence > r->newest_fragment) r->newest_fragment = f.sequence;
     drop_if_obsolete(r, slot, now);
+    if (f.status_query) {
+        // 即使首发全部丢失也能按空位图请求整帧。已收齐时仅回确认。
+        if (slot->last_query_id != f.retry_id) {
+            slot->query_count++;
+            slot->last_query_id = slot->pending_query_id = f.retry_id;
+        }
+        return HB_STATUS_QUERY;
+    }
     if (f.tail_retry && (!slot->tail_retry_count || f.retry_id != slot->last_retry_id)) {
         // 已释放的 JPEG 仍保留收齐状态。COMPLETE 丢失时只回确认，不重复显示。
         slot->tail_retry_count++;
@@ -252,15 +277,19 @@ void hb_receiver_expire(HBReceiver *r, uint64_t now) {
 bool hb_frame_take_ack(HBReceiver *r, HBFrame *frame, uint64_t now) {
     if (!r || !frame || !frame->used) return false;
     drop_if_obsolete(r, frame, now);
+    frame->reply_query_id = frame->pending_query_id;
+    frame->pending_query_id = 0;
+    if (frame->reply_query_id && (frame->status == HB_ACK_COMPLETE ? !frame->terminal_pending : frame->partial_sent))
+        frame->repeat_pending = true;
     frame->repeating_ack = frame->repeat_pending && !frame->terminal_pending;
     frame->repeat_pending = false;
     if (frame->repeating_ack) return true;
     if (frame->status == HB_ACK_PARTIAL) {
         if (frame->info.single_repair) {
-            // 首发可能分批到达。只有已收到尾片且仍有空洞，才允许请求一次。
+            // 平时等待尾片，只有板端明确查询时才提前报告缺尾片。
             if (frame->partial_sent || !frame->info.count) return false;
             uint32_t tail = frame->info.count - 1;
-            if (!(frame->bitmap[tail / 8] & (1u << (tail % 8)))) return false;
+            if (!frame->reply_query_id && !(frame->bitmap[tail / 8] & (1u << (tail % 8)))) return false;
         } else {
             if (now < frame->next_ack_ms) return false;
             frame->next_ack_ms = now + HB_PARTIAL_RETRY_MS;

@@ -21,8 +21,8 @@ typedef struct {
     uint32_t index, count, frame_size;
     uint16_t width, height;
     uint8_t quality;
-    bool single_repair, tail_retry;
-    uint16_t retry_id; // V0.7.9 的尾片反馈请求编号，0 保留给旧固件。
+    bool single_repair, tail_retry, status_query;
+    uint16_t retry_id; // V0.7.9 的重发尾片编号或 V0.7.10 的状态查询编号。
     uint8_t repair_pass; // 0 首发，1 和 2 为同一次请求的两轮补片
     const uint8_t *payload;
     size_t payload_size;
@@ -47,6 +47,8 @@ typedef struct {
     // 每轮只回一次最新状态。普通重复片不触发 ACK。
     uint32_t tail_retry_count;
     uint16_t last_retry_id;
+    uint32_t query_count;
+    uint16_t last_query_id, pending_query_id, reply_query_id;
     bool repeat_pending, repeating_ack;
     // 保存首次请求时的接收位图，诊断迟到分片。重复确认不重复计入收齐帧数。
     bool terminal_logged;
@@ -70,9 +72,10 @@ typedef struct {
     bool restore_fragment_tail;
     uint64_t dropped;
 } HBReceiver;
-typedef enum { HB_INVALID, HB_STORED, HB_DUPLICATE, HB_COMPLETE, HB_OLD, HB_NO_MEMORY } HBResult;
+typedef enum { HB_INVALID, HB_STORED, HB_DUPLICATE, HB_COMPLETE, HB_OLD, HB_NO_MEMORY, HB_STATUS_QUERY } HBResult;
 
-/* Zero initialize before first use. All calls belong to one serial owner. */
+// 仅在回答无图像负载的状态查询时，向 ACK 保留字段写入查询标记和编号。
+void hb_mark_query_reply(uint8_t *ack, size_t size, uint16_t query_id);
 void hb_receiver_reset(HBReceiver *receiver);
 HBResult hb_receiver_feed(HBReceiver *receiver, const uint8_t *data, size_t size,
                           uint64_t now_ms, HBFrame **frame);

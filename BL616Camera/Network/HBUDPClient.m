@@ -7,8 +7,6 @@
 NSString * const GXCameraHost = @"192.168.32.1";
 NSString * const GXLegacyCameraHost = @"192.168.169.1";
 
-enum { HBCompleteAckTag = 4 };
-
 static uint64_t HBNow(void) { return (uint64_t)(NSProcessInfo.processInfo.systemUptime * 1000.0); }
 
 static NSString *HBIndexList(const HBFrame *frame, BOOL received) {
@@ -21,13 +19,13 @@ static NSString *HBIndexList(const HBFrame *frame, BOOL received) {
 static NSString *HBRepairLine(const HBFrame *f, uint64_t now, BOOL retiring) {
     BOOL complete = f->status == HB_ACK_COMPLETE;
     BOOL repeated = f->duplicate_original || f->duplicate_repair;
-    if (complete && !f->partial_sent && !repeated && !f->repaired_parts) return nil;
+    if (complete && !f->partial_sent && !repeated && !f->repaired_parts && !f->query_count) return nil;
     if (!complete && !retiring && !f->partial_sent && now - f->created_ms < 20) return nil;
 
     NSString *state;
     if (complete) {
         if (f->repaired_parts) state = f->partial_sent ? @"补发收齐" : @"补尾收齐";
-        else state = f->partial_sent ? @"原片收齐" : @"重复";
+        else state = f->partial_sent ? @"原片收齐" : (repeated ? @"重复" : @"再次确认");
     } else if (retiring) {
         state = f->partial_sent ? @"丢帧·请求后未齐" : @"丢帧·未收尾片";
     } else {
@@ -42,6 +40,7 @@ static NSString *HBRepairLine(const HBFrame *f, uint64_t now, BOOL retiring) {
         hb_fragment_ranges(indices, f->first_request_bitmap, f->info.count, false);
         [line appendFormat:@"  请求[%s]", indices];
     }
+    if (f->query_count) [line appendFormat:@"  状态查询%u次", f->query_count];
     if (f->tail_retry_count) [line appendFormat:@"  尾片重发%u次", f->tail_retry_count];
     if (f->repaired_parts) {
         hb_fragment_ranges(indices, f->repaired_bitmap, f->info.count, true);
@@ -93,7 +92,8 @@ static uint64_t HBP95Milliseconds(NSMutableData *samples) {
     unsigned long long _directFrames, _recoveredFrames, _dropsAtTraceStart;
     unsigned long long _repairCompletions, _lostTails, _sequenceGaps;
     BOOL _usesRepairLog;
-    long _partialSendTag;
+    long _partialSendTag, _completeSendTag;
+    unsigned long long _completeSent, _completeFailed, _queryComplete, _queryPartial, _queryNoTail;
     unsigned long long _partialSent, _partialFailed, _partialRepeated;
     unsigned long long _directParts, _laterParts, _duplicates, _partialRequests;
     uint16_t _localPort;
@@ -214,10 +214,11 @@ static uint64_t HBP95Milliseconds(NSMutableData *samples) {
         NSString *summary;
         if (self->_usesRepairLog) {
             summary = [NSString stringWithFormat:
-                @"%@  直收 %llu  请求 %llu  补发收齐 %llu  原片收齐 %llu\n丢帧 %llu（无尾片 %llu）  跳号 %llu  重复 %llu 片\nPARTIAL  本机已发 %llu  失败 %llu  重复应答 %llu",
+                @"%@  直收 %llu  请求 %llu  补发收齐 %llu  原片收齐 %llu\n丢帧 %llu（无尾片 %llu）  跳号 %llu  重复 %llu 片\nPARTIAL  本机已发 %llu  失败 %llu  重复应答 %llu\nCOMPLETE  本机已发 %llu  失败 %llu\n查询回复  已齐 %llu  缺片 %llu（缺尾 %llu）",
                 target, self->_directFrames, self->_partialRequests, self->_repairCompletions,
                 self->_recoveredFrames - self->_repairCompletions, drops, self->_lostTails,
-                self->_sequenceGaps, self->_duplicates, self->_partialSent, self->_partialFailed, self->_partialRepeated];
+                self->_sequenceGaps, self->_duplicates, self->_partialSent, self->_partialFailed, self->_partialRepeated,
+                self->_completeSent, self->_completeFailed, self->_queryComplete, self->_queryPartial, self->_queryNoTail];
         } else {
             summary = [NSString stringWithFormat:
                 @"%@   直接收齐 %llu 帧   请求后收齐 %llu 帧   放弃 %llu 帧\n分片直接收 %llu   请求后收 %llu   重复 %llu   补片请求 %llu 次",
@@ -255,7 +256,9 @@ static uint64_t HBP95Milliseconds(NSMutableData *samples) {
     _repairCompletions = _lostTails = _sequenceGaps = 0;
     _traceStart = HBNow();
     // START/STOP/普通 ACK 使用正数标签。清空日志后忽略上一轮迟到的发送回调。
-    _partialSendTag = -(long)(_traceStart + 1);
+    _partialSendTag = -(long)(_traceStart + 1) * 2;
+    _completeSendTag = _partialSendTag - 1;
+    _completeSent = _completeFailed = _queryComplete = _queryPartial = _queryNoTail = 0;
     _partialSent = _partialFailed = _partialRepeated = 0;
 }
 
@@ -545,7 +548,17 @@ static uint64_t HBP95Milliseconds(NSMutableData *samples) {
     if (!length) return;
     long tag = 3;
     if (frame->info.single_repair) {
-        tag = frame->status == HB_ACK_PARTIAL ? _partialSendTag : HBCompleteAckTag;
+        tag = frame->status == HB_ACK_PARTIAL ? _partialSendTag : _completeSendTag;
+        if (frame->reply_query_id) {
+            hb_mark_query_reply(bytes, length, frame->reply_query_id);
+            if (frame->status == HB_ACK_COMPLETE) {
+                _queryComplete++;
+            } else {
+                _queryPartial++;
+                uint32_t tail = frame->info.count - 1;
+                if (!(frame->bitmap[tail / 8] & (1u << (tail % 8)))) _queryNoTail++;
+            }
+        }
     }
     [_socket sendData:[NSData dataWithBytes:bytes length:length] toAddress:_commandAddress
           withTimeout:0.3 tag:tag];
@@ -633,7 +646,7 @@ static uint64_t HBP95Milliseconds(NSMutableData *samples) {
     HBFragment fragment;
     if (!hb_parse_fragment(data.bytes, data.length, &fragment)) { _invalid++; return; }
     _seenFirstFragment = YES;
-    _packets++;
+    if (!fragment.status_query) _packets++;
     HBFrame *frame = NULL;
     uint64_t now = HBNow();
     [self advanceStatisticsAt:now];
@@ -717,13 +730,16 @@ static uint64_t HBP95Milliseconds(NSMutableData *samples) {
 
 - (void)udpSocket:(GCDAsyncUdpSocket *)sock didSendDataWithTag:(long)tag {
     // 本机 UDP 发送成功，板端是否收到还需对照 hb_sender_status。
-    if (sock == _socket && tag == _partialSendTag) _partialSent++;
+    if (sock != _socket) return;
+    if (tag == _partialSendTag) _partialSent++;
+    if (tag == _completeSendTag) _completeSent++;
 }
 
 - (void)udpSocket:(GCDAsyncUdpSocket *)sock didNotSendDataWithTag:(long)tag dueToError:(NSError *)error {
     if (sock != _socket) return;
     // 同一帧可以再次确认。单个 ACK 发送失败时保留已收分片和套接字。
-    if (tag == HBCompleteAckTag) {
+    if (tag == _completeSendTag) {
+        _completeFailed++;
         [self trace:[NSString stringWithFormat:@"[COMPLETE 发送失败] %@", error.localizedDescription]];
         return;
     }

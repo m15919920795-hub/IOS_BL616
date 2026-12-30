@@ -461,7 +461,54 @@ static void retry_until_complete(void) {
     puts("Repeated tail requests, updated bitmaps, COMPLETE replay and counter wrap passed");
 }
 
+static void status_query_feedback(void) {
+    HBReceiver r = {.restore_fragment_tail = true};
+    HBFrame *f;
+    uint8_t p[1080], q[HB_HEADER_SIZE], ack[HB_ACK_MAX_SIZE];
+    size_t n = repair_packet(p, 71, 0, 0);
+    memcpy(q, p, sizeof(q));
+    q[2] = HB_HEADER_SIZE;
+    q[3] = 0;
+    q[51] = 2;
+    // 无专用索引、无编号的空包都不能作为查询，也不能计为图像。
+    assert(hb_receiver_feed(&r,q,sizeof(q),0,&f) == HB_INVALID);
+    write32(q + 32, UINT32_MAX);
+    assert(hb_receiver_feed(&r,q,sizeof(q),0,&f) == HB_INVALID);
+    q[49] = 1;
+    assert(hb_receiver_feed(&r,q,sizeof(q),100,&f) == HB_STATUS_QUERY);
+    assert(!f->received && !f->bitmap[0] && hb_frame_take_ack(&r,f,100));
+    assert(f->reply_query_id == 1 && !f->repeating_ack && f->status == HB_ACK_PARTIAL);
+    assert(hb_receiver_feed(&r,q,sizeof(q),101,&f) == HB_STATUS_QUERY);
+    assert(!hb_frame_take_ack(&r,f,101) && f->query_count == 1);
+    assert(hb_receiver_feed(&r,p,n,110,&f) == HB_STORED && !hb_frame_take_ack(&r,f,110));
+    q[49] = 2;
+    assert(hb_receiver_feed(&r,q,sizeof(q),200,&f) == HB_STATUS_QUERY);
+    assert(hb_frame_take_ack(&r,f,200) && f->repeating_ack && f->bitmap[0] == 1);
+    size_t length = hb_write_ack(ack, sizeof(ack), 71, f->status, f->bitmap, 3);
+    hb_mark_query_reply(ack,length,f->reply_query_id);
+    assert(ack[9] == 0x51 && ack[10] == 2 && !ack[11] && ack[48] == 1);
+    for (unsigned i = 1; i <= 2; ++i) {
+        n = repair_packet(p,71,i,1);
+        assert(hb_receiver_feed(&r,p,n,201+i,&f) == (i == 2 ? HB_COMPLETE : HB_STORED));
+        assert(hb_frame_take_ack(&r,f,201+i) == (i == 2));
+        assert(!f->reply_query_id);
+    }
+    hb_frame_release_payload(f);
+    q[50] = 1;
+    assert(hb_receiver_feed(&r,q,sizeof(q),310,&f) == HB_STATUS_QUERY);
+    assert(hb_frame_take_ack(&r,f,310) && f->status == HB_ACK_COMPLETE && f->repeating_ack);
+    HBAckControl control = {.sequence = 17};
+    length = hb_write_b_ack(ack,sizeof(ack),f,&control);
+    hb_mark_query_reply(ack,length,f->reply_query_id);
+    assert(ack[9] == 0x51 && ack[10] == 2 && ack[11] == 1 && ack[12] == 17);
+    assert(!f->bytes && !f->duplicate_original && !f->duplicate_repair && !f->tail_retry_count);
+    assert(f->received == 3 && f->repaired_parts == 2 && f->query_count == 3);
+    hb_receiver_reset(&r);
+    puts("ACK status query, empty bitmap, missing tail and COMPLETE replay passed");
+}
+
 int main(void) {
+    status_query_feedback();
     retry_until_complete();
     tail_retry_feedback();
     tail_only_feedback();
