@@ -214,7 +214,7 @@ static uint64_t HBP95Milliseconds(NSMutableData *samples) {
         NSString *summary;
         if (self->_usesRepairLog) {
             summary = [NSString stringWithFormat:
-                @"%@  直收 %llu  请求 %llu  补发收齐 %llu  原片收齐 %llu\n丢帧 %llu（无尾片 %llu）  跳号 %llu  重复 %llu 片\nPARTIAL  本机已发 %llu  失败 %llu  重复应答 %llu\nCOMPLETE  本机已发 %llu  失败 %llu\n查询回复  已齐 %llu  缺片 %llu（缺尾 %llu）",
+                @"%@  直收 %llu  请求 %llu  补发收齐 %llu  原片收齐 %llu\n丢帧 %llu（无尾片 %llu）  跳号 %llu  重复 %llu 片\nPARTIAL  本机已发 %llu  失败 %llu  重复应答 %llu\nCOMPLETE  本机已发 %llu 包  失败 %llu 包\n查询回复  已齐 %llu  缺片 %llu（缺尾 %llu）",
                 target, self->_directFrames, self->_partialRequests, self->_repairCompletions,
                 self->_recoveredFrames - self->_repairCompletions, drops, self->_lostTails,
                 self->_sequenceGaps, self->_duplicates, self->_partialSent, self->_partialFailed, self->_partialRepeated,
@@ -560,8 +560,12 @@ static uint64_t HBP95Milliseconds(NSMutableData *samples) {
             }
         }
     }
-    [_socket sendData:[NSData dataWithBytes:bytes length:length] toAddress:_commandAddress
-          withTimeout:0.3 tag:tag];
+    // 复用同一份报文，保证两次发送的帧号、查询编号和车控序号一致。
+    NSData *packet = [NSData dataWithBytes:bytes length:length];
+    unsigned copies = hb_ack_datagram_count(frame);
+    for (unsigned i = 0; i < copies; ++i) {
+        [_socket sendData:packet toAddress:_commandAddress withTimeout:0.3 tag:tag];
+    }
     [self traceAck:frame];
 }
 

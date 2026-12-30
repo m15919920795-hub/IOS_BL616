@@ -478,6 +478,7 @@ static void status_query_feedback(void) {
     assert(hb_receiver_feed(&r,q,sizeof(q),100,&f) == HB_STATUS_QUERY);
     assert(!f->received && !f->bitmap[0] && hb_frame_take_ack(&r,f,100));
     assert(f->reply_query_id == 1 && !f->repeating_ack && f->status == HB_ACK_PARTIAL);
+    assert(hb_ack_datagram_count(f) == 1);
     assert(hb_receiver_feed(&r,q,sizeof(q),101,&f) == HB_STATUS_QUERY);
     assert(!hb_frame_take_ack(&r,f,101) && f->query_count == 1);
     assert(hb_receiver_feed(&r,p,n,110,&f) == HB_STORED && !hb_frame_take_ack(&r,f,110));
@@ -491,12 +492,14 @@ static void status_query_feedback(void) {
         n = repair_packet(p,71,i,1);
         assert(hb_receiver_feed(&r,p,n,201+i,&f) == (i == 2 ? HB_COMPLETE : HB_STORED));
         assert(hb_frame_take_ack(&r,f,201+i) == (i == 2));
+        if (i == 2) assert(hb_ack_datagram_count(f) == 2);
         assert(!f->reply_query_id);
     }
     hb_frame_release_payload(f);
     q[50] = 1;
     assert(hb_receiver_feed(&r,q,sizeof(q),310,&f) == HB_STATUS_QUERY);
     assert(hb_frame_take_ack(&r,f,310) && f->status == HB_ACK_COMPLETE && f->repeating_ack);
+    assert(hb_ack_datagram_count(f) == 2);
     HBAckControl control = {.sequence = 17};
     length = hb_write_b_ack(ack,sizeof(ack),f,&control);
     hb_mark_query_reply(ack,length,f->reply_query_id);
@@ -507,7 +510,22 @@ static void status_query_feedback(void) {
     puts("ACK status query, empty bitmap, missing tail and COMPLETE replay passed");
 }
 
+static void ack_datagram_counts(void) {
+    HBFrame frame = {0};
+    for (int marked = 0; marked <= 1; ++marked) {
+        frame.info.single_repair = marked;
+        frame.status = HB_ACK_PARTIAL;
+        assert(hb_ack_datagram_count(&frame) == 1);
+        frame.status = HB_ACK_DROP;
+        assert(hb_ack_datagram_count(&frame) == 1);
+        frame.status = HB_ACK_COMPLETE;
+        assert(hb_ack_datagram_count(&frame) == (marked ? 2u : 1u));
+    }
+    puts("GXR double COMPLETE and legacy single ACK counts passed");
+}
+
 int main(void) {
+    ack_datagram_counts();
     status_query_feedback();
     retry_until_complete();
     tail_retry_feedback();

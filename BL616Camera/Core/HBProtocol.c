@@ -308,6 +308,11 @@ bool hb_frame_take_ack(HBReceiver *r, HBFrame *frame, uint64_t now) {
     return true;
 }
 
+unsigned hb_ack_datagram_count(const HBFrame *frame) {
+    // 仅对 GXR 的收齐确认双发，避免旧板把扩展 ACK 中的串口数据输出两次。
+    return frame->info.single_repair && frame->status == HB_ACK_COMPLETE ? 2u : 1u;
+}
+
 uint64_t hb_expected_sequence(const HBReceiver *r) {
     if (!r) return 0;
     // 新帧可与正在补片的旧帧并行，优先显示最早尚未结束的帧。

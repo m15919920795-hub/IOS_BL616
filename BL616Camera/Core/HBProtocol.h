@@ -44,7 +44,7 @@ typedef struct {
     uint8_t repaired_bitmap[HB_BITMAP_SIZE], duplicate_bitmap[HB_BITMAP_SIZE];
     uint32_t duplicate_original, duplicate_repair;
     bool partial_sent, terminal_pending;
-    // 每轮只回一次最新状态。普通重复片不触发 ACK。
+    // 每轮只生成一次最新状态，发送份数由 hb_ack_datagram_count 决定。
     uint32_t tail_retry_count;
     uint16_t last_retry_id;
     uint32_t query_count;
@@ -82,6 +82,8 @@ HBResult hb_receiver_feed(HBReceiver *receiver, const uint8_t *data, size_t size
 void hb_receiver_expire(HBReceiver *receiver, uint64_t now_ms);
 // 收包后和定时检查时调用。返回 true 时立即发送该帧当前的 ACK。
 bool hb_frame_take_ack(HBReceiver *receiver, HBFrame *frame, uint64_t now_ms);
+// 同一次反馈的 UDP 数据报数量，普通 ACK 和扩展 ACK 共用。
+unsigned hb_ack_datagram_count(const HBFrame *frame);
 // 位图从 0 开始编号，最后一个字节的填充位不计入缺片。
 enum { HB_INDEX_TEXT_SIZE = 4 * HB_MAX_FRAGMENTS + 1 };
 void hb_fragment_ranges(char out[HB_INDEX_TEXT_SIZE], const uint8_t *bitmap, uint32_t count, bool received);

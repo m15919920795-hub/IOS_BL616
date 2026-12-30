@@ -118,7 +118,7 @@ def build():
         INFOPLIST_FILE="BL616Camera/Resources/Info.plist", GENERATE_INFOPLIST_FILE="NO",
         ASSETCATALOG_COMPILER_APPICON_NAME="AppIcon",
         PRODUCT_BUNDLE_IDENTIFIER="com.guanxukeji.BL616Camera", PRODUCT_NAME="$(TARGET_NAME)",
-        CURRENT_PROJECT_VERSION="9", MARKETING_VERSION="0.3.8"))
+        CURRENT_PROJECT_VERSION="10", MARKETING_VERSION="0.3.9"))
     test_configs = config_list("test", common, dict(
         GENERATE_INFOPLIST_FILE="YES", PRODUCT_BUNDLE_IDENTIFIER="com.guanxukeji.BL616CameraTests",
         PRODUCT_NAME="$(TARGET_NAME)", TEST_HOST="$(BUILT_PRODUCTS_DIR)/BL616Camera.app/BL616Camera",
