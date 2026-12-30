@@ -32,6 +32,7 @@ bool hb_parse_fragment(const uint8_t *data, size_t size, HBFragment *out) {
         f.count != (f.frame_size + HB_FRAGMENT_SIZE - 1) / HB_FRAGMENT_SIZE || f.index >= f.count)
         return false;
     f.tail_retry = f.single_repair && f.repair_pass == 1 && data[51] == 1 && f.index == f.count - 1;
+    if (f.tail_retry) f.retry_id = le16(data + 49);
     size_t offset = (size_t)f.index * HB_FRAGMENT_SIZE;
     size_t expected = f.frame_size - offset;
     if (expected > HB_FRAGMENT_SIZE) expected = HB_FRAGMENT_SIZE;
@@ -201,9 +202,10 @@ HBResult hb_receiver_feed(HBReceiver *r, const uint8_t *data, size_t size,
     *out = slot;
     if (f.sequence > r->newest_fragment) r->newest_fragment = f.sequence;
     drop_if_obsolete(r, slot, now);
-    if (f.tail_retry && !slot->tail_retry_seen) {
-        slot->tail_retry_seen = true;
-        // 已回过反馈且板端仍在等时，允许用当前状态再回应一次。缺尾片时走正常组帧。
+    if (f.tail_retry && (!slot->tail_retry_count || f.retry_id != slot->last_retry_id)) {
+        // 已释放的 JPEG 仍保留收齐状态。COMPLETE 丢失时只回确认，不重复显示。
+        slot->tail_retry_count++;
+        slot->last_retry_id = f.retry_id;
         if (slot->status == HB_ACK_COMPLETE ? !slot->terminal_pending : slot->partial_sent)
             slot->repeat_pending = true;
     }

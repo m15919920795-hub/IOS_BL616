@@ -393,7 +393,7 @@ static void tail_retry_feedback(void) {
         assert(hb_receiver_feed(&r,p,n,i*20,&f) == (i == 2 ? HB_COMPLETE : HB_STORED));
         assert(hb_frame_take_ack(&r,f,i*20) == (i == 2));
     }
-    assert(f->tail_retry_seen && f->repaired_parts == 1 && !f->partial_sent && !f->repeating_ack);
+    assert(f->tail_retry_count == 1 && f->repaired_parts == 1 && !f->partial_sent && !f->repeating_ack);
     assert(hb_receiver_feed(&r,p,n,42,&f) == HB_DUPLICATE && !hb_frame_take_ack(&r,f,42));
 
     // PARTIAL 丢失，按最新位图再反馈一次。再次收到相同尾片不能循环请求。
@@ -428,7 +428,41 @@ static void tail_retry_feedback(void) {
     puts("Tail retry, selective ACK replay and duplicate suppression passed");
 }
 
+static void retry_until_complete(void) {
+    HBReceiver r = {0};
+    HBFrame *f;
+    uint8_t p[1080];
+    size_t n = repair_packet(p,42,2,0);
+    assert(hb_receiver_feed(&r,p,n,0,&f) == HB_STORED && hb_frame_take_ack(&r,f,0));
+    assert(f->bitmap[0] == 4 && !f->repeating_ack);
+    // 多轮丢失同一片、位图更新、确认丢失和 16 位请求编号回绕。
+    const uint16_t ids[] = {1,2,3,255,256,65535,1,2};
+    for (unsigned i=0; i<sizeof(ids)/sizeof(ids[0]); ++i) {
+        uint64_t now = 500 + i*50;
+        if (i == 2 || i == 5) {
+            n = repair_packet(p,42,i == 2 ? 0 : 1,1);
+            assert(hb_receiver_feed(&r,p,n,now-1,&f) == (i == 2 ? HB_STORED : HB_COMPLETE));
+            assert(hb_frame_take_ack(&r,f,now-1) == (i == 5));
+            if (i == 5) hb_frame_release_payload(f);
+        }
+        n = repair_packet(p,42,2,1);
+        p[49] = (uint8_t)ids[i]; p[50] = (uint8_t)(ids[i] >> 8); p[51] = 1;
+        assert(hb_receiver_feed(&r,p,n,now,&f) == HB_DUPLICATE);
+        assert(hb_frame_take_ack(&r,f,now) && f->repeating_ack);
+        assert(f->last_retry_id == ids[i] && f->tail_retry_count == i+1);
+        assert(f->status == (i < 5 ? HB_ACK_PARTIAL : HB_ACK_COMPLETE));
+        assert(f->bitmap[0] == (i < 2 ? 4 : i < 5 ? 5 : 7));
+        assert(hb_receiver_feed(&r,p,n,now+1,&f) == HB_DUPLICATE);
+        assert(!hb_frame_take_ack(&r,f,now+1) && !hb_frame_take_ack(&r,f,now+40));
+        assert(f->tail_retry_count == i+1 && !r.dropped);
+        if (i >= 5) assert(!f->bytes);
+    }
+    hb_receiver_reset(&r);
+    puts("Repeated tail requests, updated bitmaps, COMPLETE replay and counter wrap passed");
+}
+
 int main(void) {
+    retry_until_complete();
     tail_retry_feedback();
     tail_only_feedback();
     single_repair();

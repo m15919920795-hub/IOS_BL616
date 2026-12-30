@@ -22,6 +22,7 @@ typedef struct {
     uint16_t width, height;
     uint8_t quality;
     bool single_repair, tail_retry;
+    uint16_t retry_id; // V0.7.9 的尾片反馈请求编号，0 保留给旧固件。
     uint8_t repair_pass; // 0 首发，1 和 2 为同一次请求的两轮补片
     const uint8_t *payload;
     size_t payload_size;
@@ -43,8 +44,10 @@ typedef struct {
     uint8_t repaired_bitmap[HB_BITMAP_SIZE], duplicate_bitmap[HB_BITMAP_SIZE];
     uint32_t duplicate_original, duplicate_repair;
     bool partial_sent, terminal_pending;
-    // 仅回应板端明确标记的一次尾片重发。普通重复片仍不触发 ACK。
-    bool tail_retry_seen, repeat_pending, repeating_ack;
+    // 每轮只回一次最新状态。普通重复片不触发 ACK。
+    uint32_t tail_retry_count;
+    uint16_t last_retry_id;
+    bool repeat_pending, repeating_ack;
     // 保存首次请求时的接收位图，诊断迟到分片。重复确认不重复计入收齐帧数。
     bool terminal_logged;
     uint8_t first_request_bitmap[HB_BITMAP_SIZE];

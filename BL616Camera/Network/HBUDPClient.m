@@ -7,6 +7,8 @@
 NSString * const GXCameraHost = @"192.168.32.1";
 NSString * const GXLegacyCameraHost = @"192.168.169.1";
 
+enum { HBCompleteAckTag = 4 };
+
 static uint64_t HBNow(void) { return (uint64_t)(NSProcessInfo.processInfo.systemUptime * 1000.0); }
 
 static NSString *HBIndexList(const HBFrame *frame, BOOL received) {
@@ -40,7 +42,7 @@ static NSString *HBRepairLine(const HBFrame *f, uint64_t now, BOOL retiring) {
         hb_fragment_ranges(indices, f->first_request_bitmap, f->info.count, false);
         [line appendFormat:@"  请求[%s]", indices];
     }
-    if (f->tail_retry_seen) [line appendString:@"  收到重发尾片"];
+    if (f->tail_retry_count) [line appendFormat:@"  尾片重发%u次", f->tail_retry_count];
     if (f->repaired_parts) {
         hb_fragment_ranges(indices, f->repaired_bitmap, f->info.count, true);
         [line appendFormat:@"  补入[%s]", indices];
@@ -541,9 +543,12 @@ static uint64_t HBP95Milliseconds(NSMutableData *samples) {
                               frame->bitmap, frame->info.count);
     }
     if (!length) return;
-    BOOL partial = frame->info.single_repair && frame->status == HB_ACK_PARTIAL;
+    long tag = 3;
+    if (frame->info.single_repair) {
+        tag = frame->status == HB_ACK_PARTIAL ? _partialSendTag : HBCompleteAckTag;
+    }
     [_socket sendData:[NSData dataWithBytes:bytes length:length] toAddress:_commandAddress
-          withTimeout:0.3 tag:(partial ? _partialSendTag : 3)];
+          withTimeout:0.3 tag:tag];
     [self traceAck:frame];
 }
 
@@ -717,7 +722,11 @@ static uint64_t HBP95Milliseconds(NSMutableData *samples) {
 
 - (void)udpSocket:(GCDAsyncUdpSocket *)sock didNotSendDataWithTag:(long)tag dueToError:(NSError *)error {
     if (sock != _socket) return;
-    // 单个补片请求发送失败时继续接收，板端仍能通过重发尾片再次索取反馈。
+    // 同一帧可以再次确认。单个 ACK 发送失败时保留已收分片和套接字。
+    if (tag == HBCompleteAckTag) {
+        [self trace:[NSString stringWithFormat:@"[COMPLETE 发送失败] %@", error.localizedDescription]];
+        return;
+    }
     if (tag < 0) {
         if (tag == _partialSendTag) {
             _partialFailed++;
