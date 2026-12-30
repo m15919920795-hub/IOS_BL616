@@ -31,6 +31,7 @@ bool hb_parse_fragment(const uint8_t *data, size_t size, HBFragment *out) {
         !f.width || !f.height || f.width > 4096 || f.height > 4096 || f.quality > 100 ||
         f.count != (f.frame_size + HB_FRAGMENT_SIZE - 1) / HB_FRAGMENT_SIZE || f.index >= f.count)
         return false;
+    f.tail_retry = f.single_repair && f.repair_pass == 1 && data[51] == 1 && f.index == f.count - 1;
     size_t offset = (size_t)f.index * HB_FRAGMENT_SIZE;
     size_t expected = f.frame_size - offset;
     if (expected > HB_FRAGMENT_SIZE) expected = HB_FRAGMENT_SIZE;
@@ -200,6 +201,12 @@ HBResult hb_receiver_feed(HBReceiver *r, const uint8_t *data, size_t size,
     *out = slot;
     if (f.sequence > r->newest_fragment) r->newest_fragment = f.sequence;
     drop_if_obsolete(r, slot, now);
+    if (f.tail_retry && !slot->tail_retry_seen) {
+        slot->tail_retry_seen = true;
+        // 已回过反馈且板端仍在等时，允许用当前状态再回应一次。缺尾片时走正常组帧。
+        if (slot->status == HB_ACK_COMPLETE ? !slot->terminal_pending : slot->partial_sent)
+            slot->repeat_pending = true;
+    }
     if (slot->status != HB_ACK_PARTIAL || (slot->bitmap[f.index / 8] & (1u << (f.index % 8)))) {
         if (f.single_repair) {
             slot->duplicate_bitmap[f.index / 8] |= (uint8_t)(1u << (f.index % 8));
@@ -243,6 +250,9 @@ void hb_receiver_expire(HBReceiver *r, uint64_t now) {
 bool hb_frame_take_ack(HBReceiver *r, HBFrame *frame, uint64_t now) {
     if (!r || !frame || !frame->used) return false;
     drop_if_obsolete(r, frame, now);
+    frame->repeating_ack = frame->repeat_pending && !frame->terminal_pending;
+    frame->repeat_pending = false;
+    if (frame->repeating_ack) return true;
     if (frame->status == HB_ACK_PARTIAL) {
         if (frame->info.single_repair) {
             // 首发可能分批到达。只有已收到尾片且仍有空洞，才允许请求一次。

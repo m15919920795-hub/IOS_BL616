@@ -19,12 +19,13 @@ static NSString *HBIndexList(const HBFrame *frame, BOOL received) {
 static NSString *HBRepairLine(const HBFrame *f, uint64_t now, BOOL retiring) {
     BOOL complete = f->status == HB_ACK_COMPLETE;
     BOOL repeated = f->duplicate_original || f->duplicate_repair;
-    if (complete && !f->partial_sent && !repeated) return nil;
+    if (complete && !f->partial_sent && !repeated && !f->repaired_parts) return nil;
     if (!complete && !retiring && !f->partial_sent && now - f->created_ms < 20) return nil;
 
     NSString *state;
     if (complete) {
-        state = !f->partial_sent ? @"重复" : f->repaired_parts ? @"补发收齐" : @"原片收齐";
+        if (f->repaired_parts) state = f->partial_sent ? @"补发收齐" : @"补尾收齐";
+        else state = f->partial_sent ? @"原片收齐" : @"重复";
     } else if (retiring) {
         state = f->partial_sent ? @"丢帧·请求后未齐" : @"丢帧·未收尾片";
     } else {
@@ -38,12 +39,13 @@ static NSString *HBRepairLine(const HBFrame *f, uint64_t now, BOOL retiring) {
     if (f->partial_sent) {
         hb_fragment_ranges(indices, f->first_request_bitmap, f->info.count, false);
         [line appendFormat:@"  请求[%s]", indices];
-        if (f->repaired_parts) {
-            hb_fragment_ranges(indices, f->repaired_bitmap, f->info.count, true);
-            [line appendFormat:@"  补入[%s]", indices];
-        } else {
-            [line appendString:@"  补入0片"];
-        }
+    }
+    if (f->tail_retry_seen) [line appendString:@"  收到重发尾片"];
+    if (f->repaired_parts) {
+        hb_fragment_ranges(indices, f->repaired_bitmap, f->info.count, true);
+        [line appendFormat:@"  补入[%s]", indices];
+    } else if (f->partial_sent) {
+        [line appendString:@"  补入0片"];
     }
     if (!complete) [line appendFormat:@"  缺[%@]", HBIndexList(f, NO)];
     if (repeated) {
@@ -89,6 +91,8 @@ static uint64_t HBP95Milliseconds(NSMutableData *samples) {
     unsigned long long _directFrames, _recoveredFrames, _dropsAtTraceStart;
     unsigned long long _repairCompletions, _lostTails, _sequenceGaps;
     BOOL _usesRepairLog;
+    long _partialSendTag;
+    unsigned long long _partialSent, _partialFailed, _partialRepeated;
     unsigned long long _directParts, _laterParts, _duplicates, _partialRequests;
     uint16_t _localPort;
     NSString *_detail;
@@ -148,12 +152,16 @@ static uint64_t HBP95Milliseconds(NSMutableData *samples) {
     unsigned long long seq = frame->info.sequence;
     if (!frame->used) return;
     if (frame->info.single_repair) {
+        if (frame->repeating_ack) {
+            if (frame->status == HB_ACK_PARTIAL) _partialRepeated++;
+            return;
+        }
         // 此处只累计 ACK 数据，当前帧的请求、结果和重复片合并成一条日志。
         if (frame->status == HB_ACK_PARTIAL) {
             _partialRequests++;
             if (_windowStart) _report.repairRequests++;
         } else if (frame->status == HB_ACK_COMPLETE) {
-            if (frame->partial_sent) {
+            if (frame->partial_sent || frame->repaired_parts) {
                 _recoveredFrames++;
                 if (frame->repaired_parts) _repairCompletions++;
             } else {
@@ -204,10 +212,10 @@ static uint64_t HBP95Milliseconds(NSMutableData *samples) {
         NSString *summary;
         if (self->_usesRepairLog) {
             summary = [NSString stringWithFormat:
-                @"%@  直收 %llu  请求 %llu  补发收齐 %llu  原片收齐 %llu\n丢帧 %llu（无尾片 %llu）  跳号 %llu  重复 %llu 片",
+                @"%@  直收 %llu  请求 %llu  补发收齐 %llu  原片收齐 %llu\n丢帧 %llu（无尾片 %llu）  跳号 %llu  重复 %llu 片\nPARTIAL  本机已发 %llu  失败 %llu  重复应答 %llu",
                 target, self->_directFrames, self->_partialRequests, self->_repairCompletions,
                 self->_recoveredFrames - self->_repairCompletions, drops, self->_lostTails,
-                self->_sequenceGaps, self->_duplicates];
+                self->_sequenceGaps, self->_duplicates, self->_partialSent, self->_partialFailed, self->_partialRepeated];
         } else {
             summary = [NSString stringWithFormat:
                 @"%@   直接收齐 %llu 帧   请求后收齐 %llu 帧   放弃 %llu 帧\n分片直接收 %llu   请求后收 %llu   重复 %llu   补片请求 %llu 次",
@@ -244,6 +252,9 @@ static uint64_t HBP95Milliseconds(NSMutableData *samples) {
     _directParts = _laterParts = 0;
     _repairCompletions = _lostTails = _sequenceGaps = 0;
     _traceStart = HBNow();
+    // START/STOP/普通 ACK 使用正数标签。清空日志后忽略上一轮迟到的发送回调。
+    _partialSendTag = -(long)(_traceStart + 1);
+    _partialSent = _partialFailed = _partialRepeated = 0;
 }
 
 - (void)clearFragmentLog {
@@ -530,8 +541,9 @@ static uint64_t HBP95Milliseconds(NSMutableData *samples) {
                               frame->bitmap, frame->info.count);
     }
     if (!length) return;
+    BOOL partial = frame->info.single_repair && frame->status == HB_ACK_PARTIAL;
     [_socket sendData:[NSData dataWithBytes:bytes length:length] toAddress:_commandAddress
-          withTimeout:0.3 tag:3];
+          withTimeout:0.3 tag:(partial ? _partialSendTag : 3)];
     [self traceAck:frame];
 }
 
@@ -698,8 +710,21 @@ static uint64_t HBP95Milliseconds(NSMutableData *samples) {
     [self deliverJPEG:jpeg];
 }
 
+- (void)udpSocket:(GCDAsyncUdpSocket *)sock didSendDataWithTag:(long)tag {
+    // 本机 UDP 发送成功，板端是否收到还需对照 hb_sender_status。
+    if (sock == _socket && tag == _partialSendTag) _partialSent++;
+}
+
 - (void)udpSocket:(GCDAsyncUdpSocket *)sock didNotSendDataWithTag:(long)tag dueToError:(NSError *)error {
     if (sock != _socket) return;
+    // 单个补片请求发送失败时继续接收，板端仍能通过重发尾片再次索取反馈。
+    if (tag < 0) {
+        if (tag == _partialSendTag) {
+            _partialFailed++;
+            [self trace:[NSString stringWithFormat:@"[PARTIAL 发送失败] %@", error.localizedDescription]];
+        }
+        return;
+    }
     if (_state == HBClientDisconnecting) { [self closeSocket]; _state = HBClientDisconnected; [self publish:@"UDP 已关闭；STOP 未确认送达"];
     } else [self fail:[NSString stringWithFormat:@"UDP 发送失败（%ld）：%@", tag, error.localizedDescription ?: @"未知错误"]];
 }

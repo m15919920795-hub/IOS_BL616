@@ -381,7 +381,55 @@ static void tail_only_feedback(void) {
     puts("GXR tail-only ACK, delayed first batch, duplicate sources and lost tail passed");
 }
 
+static void tail_retry_feedback(void) {
+    HBReceiver r = {0};
+    HBFrame *f;
+    uint8_t p[1080];
+    size_t n;
+    // 首发只丢尾片，板端重送后直接收齐，不需要请求其他分片。
+    for (unsigned i = 0; i < 3; i++) {
+        n = repair_packet(p,1,i,i == 2);
+        p[51] = i == 2;
+        assert(hb_receiver_feed(&r,p,n,i*20,&f) == (i == 2 ? HB_COMPLETE : HB_STORED));
+        assert(hb_frame_take_ack(&r,f,i*20) == (i == 2));
+    }
+    assert(f->tail_retry_seen && f->repaired_parts == 1 && !f->partial_sent && !f->repeating_ack);
+    assert(hb_receiver_feed(&r,p,n,42,&f) == HB_DUPLICATE && !hb_frame_take_ack(&r,f,42));
+
+    // PARTIAL 丢失，按最新位图再反馈一次。再次收到相同尾片不能循环请求。
+    n = repair_packet(p,2,2,0);
+    assert(hb_receiver_feed(&r,p,n,50,&f) == HB_STORED && hb_frame_take_ack(&r,f,50));
+    n = repair_packet(p,2,0,0);
+    assert(hb_receiver_feed(&r,p,n,51,&f) == HB_STORED && !hb_frame_take_ack(&r,f,51));
+    n = repair_packet(p,2,2,1); p[51] = 1;
+    assert(hb_receiver_feed(&r,p,n,70,&f) == HB_DUPLICATE && hb_frame_take_ack(&r,f,70));
+    assert(f->repeating_ack && f->bitmap[0] == 5 && f->first_request_bitmap[0] == 4);
+    assert(hb_receiver_feed(&r,p,n,71,&f) == HB_DUPLICATE && !hb_frame_take_ack(&r,f,71));
+    n = repair_packet(p,2,1,1);
+    assert(hb_receiver_feed(&r,p,n,72,&f) == HB_COMPLETE && hb_frame_take_ack(&r,f,72));
+    assert(!f->repeating_ack && !r.dropped);
+
+    // COMPLETE 丢失。即使 JPEG 已释放，也只重回确认，不重新显示或重复分配。
+    for (unsigned i = 0; i < 3; i++) {
+        n = repair_packet(p,3,i,0);
+        assert(hb_receiver_feed(&r,p,n,80+i,&f) == (i == 2 ? HB_COMPLETE : HB_STORED));
+    }
+    assert(hb_frame_take_ack(&r,f,82));
+    hb_frame_release_payload(f);
+    n = repair_packet(p,3,1,1); p[51] = 1;
+    assert(hb_receiver_feed(&r,p,n,91,&f) == HB_DUPLICATE && !hb_frame_take_ack(&r,f,91));
+    n = repair_packet(p,3,2,1);
+    assert(hb_receiver_feed(&r,p,n,92,&f) == HB_DUPLICATE && !hb_frame_take_ack(&r,f,92));
+    p[51] = 1;
+    assert(hb_receiver_feed(&r,p,n,102,&f) == HB_DUPLICATE && hb_frame_take_ack(&r,f,102));
+    assert(f->repeating_ack && !f->bytes && !f->repaired_parts);
+    assert(!hb_frame_take_ack(&r,f,300));
+    hb_receiver_reset(&r);
+    puts("Tail retry, selective ACK replay and duplicate suppression passed");
+}
+
 int main(void) {
+    tail_retry_feedback();
     tail_only_feedback();
     single_repair();
     vehicle_tx_control();
