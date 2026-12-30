@@ -200,11 +200,16 @@ HBResult hb_receiver_feed(HBReceiver *r, const uint8_t *data, size_t size,
     *out = slot;
     if (f.sequence > r->newest_fragment) r->newest_fragment = f.sequence;
     drop_if_obsolete(r, slot, now);
-    if (slot->status != HB_ACK_PARTIAL) {
-        if (!f.single_repair) slot->terminal_pending = true;
+    if (slot->status != HB_ACK_PARTIAL || (slot->bitmap[f.index / 8] & (1u << (f.index % 8)))) {
+        if (f.single_repair) {
+            slot->duplicate_bitmap[f.index / 8] |= (uint8_t)(1u << (f.index % 8));
+            if (f.repair_pass) slot->duplicate_repair++;
+            else slot->duplicate_original++;
+        } else if (slot->status != HB_ACK_PARTIAL) {
+            slot->terminal_pending = true;
+        }
         return HB_DUPLICATE;
     }
-    if (slot->bitmap[f.index / 8] & (1u << (f.index % 8))) return HB_DUPLICATE;
     uint8_t *destination = slot->bytes + (size_t)f.index * HB_FRAGMENT_SIZE;
     memcpy(destination, f.payload, f.payload_size);
     // 解析已保证至少有一个 JPEG 字节。通过去重后仅还原新写入的分片，保留原始报文。
@@ -212,16 +217,20 @@ HBResult hb_receiver_feed(HBReceiver *r, const uint8_t *data, size_t size,
     slot->bitmap[f.index / 8] |= (uint8_t)(1u << (f.index % 8));
     slot->received++;
     // 只统计实际填入空位的补发片，排除重复副本及迟到的首发片。
-    if (f.repair_pass) slot->repaired_parts++;
+    if (f.repair_pass) {
+        slot->repaired_parts++;
+        slot->repaired_bitmap[f.index / 8] |= (uint8_t)(1u << (f.index % 8));
+    }
     if (slot->received == f.count) {
+        slot->completed_ms = now;
         slot->status = HB_ACK_COMPLETE;
         slot->terminal_pending = true;
         r->newest_complete = f.sequence;
         hb_receiver_expire(r, now);
         return HB_COMPLETE;
     }
-    // 尾片到达仍有空洞时立即请求。已请求过的帧保持补片间隔，重复包不推迟反馈。
-    if (!slot->partial_sent)
+    // 旧固件仍按尾片或空闲时间请求。GXR 帧只检查尾片位，不启动补片计时。
+    if (!f.single_repair && !slot->partial_sent)
         slot->next_ack_ms = f.index == f.count - 1 ? now : now + HB_PARTIAL_RETRY_MS;
     return HB_STORED;
 }
@@ -234,17 +243,21 @@ void hb_receiver_expire(HBReceiver *r, uint64_t now) {
 bool hb_frame_take_ack(HBReceiver *r, HBFrame *frame, uint64_t now) {
     if (!r || !frame || !frame->used) return false;
     drop_if_obsolete(r, frame, now);
-    if (frame->info.single_repair) {
-        if (frame->status == HB_ACK_PARTIAL && frame->partial_sent) return false;
-        if (frame->status == HB_ACK_COMPLETE && !frame->terminal_pending) return false;
-    }
     if (frame->status == HB_ACK_PARTIAL) {
-        if (now < frame->next_ack_ms) return false;
+        if (frame->info.single_repair) {
+            // 首发可能分批到达。只有已收到尾片且仍有空洞，才允许请求一次。
+            if (frame->partial_sent || !frame->info.count) return false;
+            uint32_t tail = frame->info.count - 1;
+            if (!(frame->bitmap[tail / 8] & (1u << (tail % 8)))) return false;
+        } else {
+            if (now < frame->next_ack_ms) return false;
+            frame->next_ack_ms = now + HB_PARTIAL_RETRY_MS;
+        }
         if (!frame->partial_sent)
             memcpy(frame->first_request_bitmap, frame->bitmap, sizeof(frame->bitmap));
         frame->partial_sent = true;
-        frame->next_ack_ms = now + HB_PARTIAL_RETRY_MS;
     } else {
+        if (frame->info.single_repair && !frame->terminal_pending) return false;
         // 仅在最新帧结束后迟迟未见下一帧时定时重发终态。
         if (!frame->terminal_pending &&
             (frame->info.sequence != r->newest_fragment || now < frame->next_ack_ms)) return false;

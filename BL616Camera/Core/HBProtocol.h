@@ -38,7 +38,10 @@ typedef struct {
     uint8_t *bytes;
     uint8_t bitmap[HB_BITMAP_SIZE];
     uint32_t received, repaired_parts;
-    uint64_t created_ms, next_ack_ms;
+    uint64_t created_ms, next_ack_ms, completed_ms;
+    // 新版分片按实际填入的来源统计。重复包只累计次数，不覆盖已收到的内容。
+    uint8_t repaired_bitmap[HB_BITMAP_SIZE], duplicate_bitmap[HB_BITMAP_SIZE];
+    uint32_t duplicate_original, duplicate_repair;
     bool partial_sent, terminal_pending;
     // 保存首次请求时的接收位图，诊断迟到分片。重复确认不重复计入收齐帧数。
     bool terminal_logged;

@@ -319,10 +319,12 @@ static void single_repair(void) {
     assert(hb_receiver_feed(&r,p,n,111,&f) == HB_COMPLETE && f->repaired_parts == 1);
     assert(hb_frame_take_ack(&r,f,111));
     assert(hb_receiver_feed(&r,p,n,112,&f) == HB_DUPLICATE && f->repaired_parts == 1);
+    assert(f->duplicate_repair == 1 && f->repaired_bitmap[0] == 2 && f->completed_ms == 111);
+    assert(f->duplicate_bitmap[0] == 2 && f->duplicate_original == 0);
     assert(!hb_frame_take_ack(&r,f,112) && !hb_frame_take_ack(&r,f,200));
     n = repair_packet(p,2,0,0);
     assert(hb_receiver_feed(&r,p,n,201,&f) == HB_STORED);
-    assert(!hb_frame_take_ack(&r,f,212) && hb_frame_take_ack(&r,f,213));
+    assert(!hb_frame_take_ack(&r,f,212) && !hb_frame_take_ack(&r,f,213));
     assert(!hb_frame_take_ack(&r,f,225));
     n = repair_packet(p,3,0,0);
     assert(hb_receiver_feed(&r,p,n,226,&f) == HB_STORED);
@@ -337,7 +339,50 @@ static void single_repair(void) {
     puts("GXR single feedback, repair attribution and frame retirement tests passed");
 }
 
+static void tail_only_feedback(void) {
+    HBReceiver r = {0};
+    HBFrame *f;
+    uint8_t p[1080];
+    // 复现 #5037，仅 0、1 到达时即使超时也不请求 2～12。
+    for (uint32_t i = 0; i < 13; i++) {
+        size_t n = packet(p,5037,13000,i);
+        memcpy(p + 52,"GXR",3);
+        uint64_t now = i < 2 ? i : 200 + i;
+        assert(hb_receiver_feed(&r,p,n,now,&f) == (i == 12 ? HB_COMPLETE : HB_STORED));
+        assert(hb_frame_take_ack(&r,f,now) == (i == 12));
+        if (i == 1) {
+            assert(!hb_frame_take_ack(&r,f,13) && !hb_frame_take_ack(&r,f,201));
+            assert(!f->partial_sent && f->status == HB_ACK_PARTIAL);
+        }
+    }
+    assert(!f->partial_sent && !r.dropped && f->status == HB_ACK_COMPLETE);
+    // 先到尾片，随后另一个原始分片到达，定时检查仍能识别位图中的尾片。
+    size_t n = repair_packet(p,5038,2,0);
+    assert(hb_receiver_feed(&r,p,n,220,&f) == HB_STORED);
+    n = repair_packet(p,5038,1,0);
+    assert(hb_receiver_feed(&r,p,n,221,&f) == HB_STORED);
+    assert(hb_frame_take_ack(&r,f,221) && f->first_request_bitmap[0] == 6);
+    assert(hb_receiver_feed(&r,p,n,222,&f) == HB_DUPLICATE && f->duplicate_original == 1);
+    assert(f->duplicate_bitmap[0] == 2 && f->duplicate_repair == 0);
+    assert(!hb_frame_take_ack(&r,f,300));
+    n = repair_packet(p,5038,0,1);
+    assert(hb_receiver_feed(&r,p,n,301,&f) == HB_COMPLETE);
+    assert(f->repaired_bitmap[0] == 1 && hb_frame_take_ack(&r,f,301));
+    // 尾片丢失时即使只有这一片未到也不请求，下帧到达后放弃旧帧。
+    for (uint32_t i = 0; i < 2; i++) {
+        n = repair_packet(p,5039,i,0);
+        assert(hb_receiver_feed(&r,p,n,310+i,&f) == HB_STORED);
+    }
+    assert(!hb_frame_take_ack(&r,f,600) && !f->partial_sent);
+    n = repair_packet(p,5040,0,0);
+    assert(hb_receiver_feed(&r,p,n,601,&f) == HB_STORED && r.dropped == 1);
+    assert(r.evicted.sequence == 5039);
+    hb_receiver_reset(&r);
+    puts("GXR tail-only ACK, delayed first batch, duplicate sources and lost tail passed");
+}
+
 int main(void) {
+    tail_only_feedback();
     single_repair();
     vehicle_tx_control();
     b_ack_control();
