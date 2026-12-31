@@ -186,8 +186,9 @@ static uint64_t HBP95Milliseconds(NSMutableData *samples) {
     NSString *received = HBIndexList(frame, YES);
     if (frame->status == HB_ACK_PARTIAL) {
         _partialRequests++;
-        [self trace:[NSString stringWithFormat:@"#%llu PARTIAL 已收 %@ (%u/%u)  请求 %@",
-            seq, received, frame->received, frame->info.count, HBIndexList(frame, NO)]];
+        [self trace:[NSString stringWithFormat:@"#%llu PARTIAL 首片后 %llu ms  已收 %@ (%u/%u)  请求 %@",
+            seq, (unsigned long long)(HBNow() - frame->created_ms), received,
+            frame->received, frame->info.count, HBIndexList(frame, NO)]];
     } else if (frame->status == HB_ACK_COMPLETE) {
         _recoveredFrames++;
         char indices[HB_INDEX_TEXT_SIZE];

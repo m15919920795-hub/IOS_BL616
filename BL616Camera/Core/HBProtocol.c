@@ -215,6 +215,8 @@ HBResult hb_receiver_feed(HBReceiver *r, const uint8_t *data, size_t size,
         if (!slot->bytes) return HB_NO_MEMORY;
         slot->used = true; slot->info = f; slot->info.payload = NULL;
         slot->created_ms = now; slot->status = HB_ACK_PARTIAL;
+        // 无 GXR 标记的帧从最先收到的有效分片计时，乱序、尾片和重复片都不改变首次请求时间。
+        if (!f.single_repair) slot->next_ack_ms = now + HB_FIRST_PARTIAL_MS;
     }
     *out = slot;
     if (f.sequence > r->newest_fragment) r->newest_fragment = f.sequence;
@@ -263,9 +265,6 @@ HBResult hb_receiver_feed(HBReceiver *r, const uint8_t *data, size_t size,
         hb_receiver_expire(r, now);
         return HB_COMPLETE;
     }
-    // 旧固件仍按尾片或空闲时间请求。GXR 帧只检查尾片位，不启动补片计时。
-    if (!f.single_repair && !slot->partial_sent)
-        slot->next_ack_ms = f.index == f.count - 1 ? now : now + HB_PARTIAL_RETRY_MS;
     return HB_STORED;
 }
 

@@ -71,38 +71,39 @@ static void ack_timing(void) {
     HBFrame *f, *old;
     uint8_t p[1080];
 
-    // 尾片先于中间片到达。重发尾片不触发连续 PARTIAL，收齐后立刻确认。
+    // 尾片和重复片都不提前发 PARTIAL；50 ms 内收齐时直接确认。
     size_t n = packet(p,1,2500,0);
     assert(hb_receiver_feed(&r,p,n,0,&f) == HB_STORED);
     assert(!hb_frame_take_ack(&r,f,0));
     n = packet(p,1,2500,2);
     assert(hb_receiver_feed(&r,p,n,2,&f) == HB_STORED);
-    assert(hb_frame_take_ack(&r,f,2) && f->bitmap[0] == 5);
+    assert(!hb_frame_take_ack(&r,f,2) && f->bitmap[0] == 5);
     assert(hb_receiver_feed(&r,p,n,10,&f) == HB_DUPLICATE);
-    assert(!hb_frame_take_ack(&r,f,13) && hb_frame_take_ack(&r,f,14));
+    assert(!hb_frame_take_ack(&r,f,12) && !hb_frame_take_ack(&r,f,49));
     n = packet(p,1,2500,1);
-    assert(hb_receiver_feed(&r,p,n,15,&f) == HB_COMPLETE);
-    assert(hb_frame_take_ack(&r,f,15) && !hb_frame_take_ack(&r,f,35));
+    assert(hb_receiver_feed(&r,p,n,50,&f) == HB_COMPLETE);
+    assert(!f->partial_sent && hb_frame_take_ack(&r,f,50) && !hb_frame_take_ack(&r,f,51));
     hb_frame_release_payload(f);
-    assert(hb_receiver_feed(&r,p,n,40,&f) == HB_DUPLICATE);
-    assert(hb_frame_take_ack(&r,f,40) && f->status == HB_ACK_COMPLETE);
-    assert(!hb_frame_take_ack(&r,f,119) && hb_frame_take_ack(&r,f,120));
+    assert(hb_receiver_feed(&r,p,n,60,&f) == HB_DUPLICATE);
+    assert(hb_frame_take_ack(&r,f,60) && f->status == HB_ACK_COMPLETE);
+    assert(!hb_frame_take_ack(&r,f,139) && hb_frame_take_ack(&r,f,140));
     old = f;
 
-    // 只有新分片更新空闲时间，新帧开始后不再定时确认旧帧。
-    n = packet(p,2,2500,0);
-    assert(hb_receiver_feed(&r,p,n,190,&f) == HB_STORED);
+    // 第一个到达的分片可以不是 0 号。第 49 ms 到达的新片不重置首次请求时间。
     n = packet(p,2,2500,1);
-    assert(hb_receiver_feed(&r,p,n,198,&f) == HB_STORED);
-    assert(hb_receiver_feed(&r,p,n,205,&f) == HB_DUPLICATE);
+    assert(hb_receiver_feed(&r,p,n,190,&f) == HB_STORED);
     assert(!hb_frame_take_ack(&r,old,205));
-    assert(!hb_frame_take_ack(&r,f,209) && hb_frame_take_ack(&r,f,210));
-    assert(f->bitmap[0] == 3 && !hb_frame_take_ack(&r,f,221) && hb_frame_take_ack(&r,f,222));
+    assert(hb_receiver_feed(&r,p,n,205,&f) == HB_DUPLICATE);
+    assert(!hb_frame_take_ack(&r,f,205));
+    n = packet(p,2,2500,0);
+    assert(hb_receiver_feed(&r,p,n,239,&f) == HB_STORED);
+    assert(!hb_frame_take_ack(&r,f,239) && hb_frame_take_ack(&r,f,240));
+    assert(f->bitmap[0] == 3 && !hb_frame_take_ack(&r,f,251) && hb_frame_take_ack(&r,f,252));
     old = f;
     n = packet(p,4,600,0);
-    assert(hb_receiver_feed(&r,p,n,223,&f) == HB_COMPLETE);
-    assert(hb_frame_take_ack(&r,f,223));
-    assert(hb_frame_take_ack(&r,old,223) && old->status == HB_ACK_DROP && !old->bytes);
+    assert(hb_receiver_feed(&r,p,n,253,&f) == HB_COMPLETE);
+    assert(hb_frame_take_ack(&r,f,253));
+    assert(hb_frame_take_ack(&r,old,253) && old->status == HB_ACK_DROP && !old->bytes);
     assert(!hb_frame_take_ack(&r,old,310));
     n = packet(p,3,600,0);
     assert(hb_receiver_feed(&r,p,n,311,&f) == HB_OLD);
@@ -156,42 +157,47 @@ static void fragment_log(void) {
     uint8_t p[1080], ack[112];
     char indices[HB_INDEX_TEXT_SIZE];
     assert(hb_expected_sequence(&r) == 0);
-    // 序号可从任意值开始。先到尾片触发的补片请求只包含实际缺失的分片。
+    // 序号可从任意值开始。尾片先到也等满 50 ms，保留首次位图以便核对后续补片。
     const uint64_t seq = UINT64_C(0x10000002a);
     size_t n = packet(p, seq, 10241, 10);
     assert(hb_receiver_feed(&r, p, n, 1, &f) == HB_STORED);
-    assert(hb_expected_sequence(&r) == seq && hb_frame_take_ack(&r, f, 1));
+    assert(hb_expected_sequence(&r) == seq && !hb_frame_take_ack(&r, f, 1));
+    assert(!hb_frame_take_ack(&r, f, 50) && hb_frame_take_ack(&r, f, 51));
     assert(hb_write_ack(ack, sizeof ack, seq, f->status, f->bitmap, f->info.count) == 50);
     hb_fragment_ranges(indices, ack + 48, 11, false);
     assert(strcmp(indices, "0-9") == 0);
     for (unsigned i = 0; i < 10; ++i) {
         if (i == 1 || i == 8) continue;
         n = packet(p, seq, 10241, i);
-        assert(hb_receiver_feed(&r, p, n, 5, &f) == HB_STORED);
+        assert(hb_receiver_feed(&r, p, n, 55, &f) == HB_STORED);
     }
-    assert(hb_frame_take_ack(&r, f, 13));
+    assert(hb_frame_take_ack(&r, f, 63));
     hb_fragment_ranges(indices, f->bitmap, 11, true);
     assert(strcmp(indices, "0,2-7,9-10") == 0);
     hb_fragment_ranges(indices, f->bitmap, 11, false);
     assert(strcmp(indices, "1,8") == 0);
     n = packet(p, seq, 10241, 1);
-    assert(hb_receiver_feed(&r, p, n, 14, &f) == HB_STORED);
-    assert(hb_receiver_feed(&r, p, n, 15, &f) == HB_DUPLICATE);
+    assert(hb_receiver_feed(&r, p, n, 64, &f) == HB_STORED);
+    assert(hb_receiver_feed(&r, p, n, 65, &f) == HB_DUPLICATE);
     n = packet(p, seq, 10241, 8);
-    assert(hb_receiver_feed(&r, p, n, 16, &f) == HB_COMPLETE);
+    assert(hb_receiver_feed(&r, p, n, 66, &f) == HB_COMPLETE);
     assert(hb_expected_sequence(&r) == seq + 1);
     hb_fragment_ranges(indices, f->first_request_bitmap, 11, false);
     assert(strcmp(indices, "0-9") == 0);
     hb_fragment_ranges(indices, f->bitmap, 11, false);
     assert(!indices[0]);
     n = packet(p, seq + 1, 1300, 0);
-    assert(hb_receiver_feed(&r, p, n, 17, &f) == HB_STORED);
+    assert(hb_receiver_feed(&r, p, n, 67, &f) == HB_STORED);
+    HBFrame *first = f;
     n = packet(p, seq + 2, 1300, 0);
-    assert(hb_receiver_feed(&r, p, n, 18, &f) == HB_STORED);
+    assert(hb_receiver_feed(&r, p, n, 68, &f) == HB_STORED);
+    HBFrame *second = f;
     assert(hb_expected_sequence(&r) == seq + 1);
-    hb_receiver_expire(&r, 117);
+    assert(hb_frame_take_ack(&r, first, 117));
+    assert(!hb_frame_take_ack(&r, second, 117) && hb_frame_take_ack(&r, second, 118));
+    hb_receiver_expire(&r, 167);
     assert(hb_expected_sequence(&r) == seq + 2);
-    hb_receiver_expire(&r, 118);
+    hb_receiver_expire(&r, 168);
     assert(hb_expected_sequence(&r) == seq + 3);
     hb_receiver_reset(&r);
     uint8_t bits[HB_BITMAP_SIZE];
@@ -222,7 +228,7 @@ static void fragment_tail_roundtrip(void) {
             if (!mode) p[n - 1] ^= 0xAA;
             memcpy(original, p, n);
             assert(hb_receiver_feed(&r, p, n, now, &frame) == HB_STORED);
-            assert(hb_frame_take_ack(&r, frame, now) && frame->bitmap[0] == 2);
+            assert(!hb_frame_take_ack(&r, frame, now) && frame->bitmap[0] == 2);
             assert(hb_receiver_feed(&r, p, n, now + 1, &frame) == HB_DUPLICATE);
             assert(memcmp(original, p, n) == 0);
 
